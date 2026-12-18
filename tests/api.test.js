@@ -98,11 +98,11 @@ describe('DevBoard API Integration & Security Tests', () => {
     expect(regexSearch.status).toBe(200);
   });
 
-  it('enforces RBAC: regular member cannot delete owner project', async () => {
+  it('enforces RBAC: developer cannot delete owner project', async () => {
     const inviteRes = await request(app)
       .post(`/api/workspaces/${workspaceId}/members`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ email: 'other@devboard.dev', role: 'member' });
+      .send({ email: 'other@devboard.dev', role: 'developer' });
     expect(inviteRes.status).toBe(200);
 
     const deleteAttempt = await request(app)
@@ -166,7 +166,7 @@ describe('DevBoard API Integration & Security Tests', () => {
   });
 
   it('supports per-workspace member creation, role updates, and owner-only workspace delete', async () => {
-    // Regular member cannot create a new account in the workspace
+    // Regular developer cannot create a new account in the workspace
     const memberCreateFail = await request(app)
       .post(`/api/workspaces/${workspaceId}/create-member`)
       .set('Authorization', `Bearer ${otherToken}`)
@@ -174,7 +174,7 @@ describe('DevBoard API Integration & Security Tests', () => {
         name: 'Blocked User',
         email: 'blocked@devboard.dev',
         password: 'password123',
-        role: 'member',
+        role: 'developer',
       });
     expect(memberCreateFail.status).toBe(403);
 
@@ -195,16 +195,31 @@ describe('DevBoard API Integration & Security Tests', () => {
     );
     expect(createdMember.role).toBe('admin');
 
-    // Owner updates that member's role to member in this workspace
+    // Owner updates that member's role to maintainer, then viewer (read-only)
     const updateRoleRes = await request(app)
       .patch(`/api/workspaces/${workspaceId}/members/${createdMember.user._id}`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ role: 'member' });
+      .send({ role: 'maintainer' });
     expect(updateRoleRes.status).toBe(200);
     const updatedMember = updateRoleRes.body.data.members.find(
       (m) => m.user.email === 'admin@devboard.dev'
     );
-    expect(updatedMember.role).toBe('member');
+    expect(updatedMember.role).toBe('maintainer');
+
+    // Viewer cannot create tasks (read-only)
+    await request(app)
+      .patch(`/api/workspaces/${workspaceId}/members/${createdMember.user._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: 'viewer' });
+    const viewerLogin = await request(app).post('/api/auth/login').send({
+      email: 'admin@devboard.dev',
+      password: 'password123',
+    });
+    const viewerTaskFail = await request(app)
+      .post('/api/tasks')
+      .set('Authorization', `Bearer ${viewerLogin.body.token}`)
+      .send({ title: 'Viewer blocked task', projectId });
+    expect(viewerTaskFail.status).toBe(403);
 
     // Non-owner cannot delete workspace
     const nonOwnerDelete = await request(app)

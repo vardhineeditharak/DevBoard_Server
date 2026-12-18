@@ -5,9 +5,15 @@ import { Comment } from '../models/Comment.js';
 import { Activity } from '../models/Activity.js';
 import { taskSchema, commentSchema } from '../validators/schemas.js';
 import { escapeRegex } from '../utils/regex.js';
+import { getMemberRole, canEditTasks } from '../utils/permissions.js';
 
-async function verifyWorkspaceAccess(workspaceId, userId) {
-  return Workspace.findOne({ _id: workspaceId, 'members.user': userId });
+async function verifyWorkspaceAccess(workspaceId, userId, { requireWrite = false } = {}) {
+  const workspace = await Workspace.findOne({ _id: workspaceId, 'members.user': userId });
+  if (!workspace) return null;
+  if (requireWrite && !canEditTasks(getMemberRole(workspace, userId))) {
+    return 'READ_ONLY';
+  }
+  return workspace;
 }
 
 export async function createTask(req, res, next) {
@@ -18,9 +24,12 @@ export async function createTask(req, res, next) {
       return res.status(404).json({ success: false, message: 'Project not found' });
     }
 
-    const workspace = await verifyWorkspaceAccess(project.workspaceId, req.user._id);
+    const workspace = await verifyWorkspaceAccess(project.workspaceId, req.user._id, { requireWrite: true });
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+    if (workspace === 'READ_ONLY') {
+      return res.status(403).json({ success: false, message: 'Viewers have read-only access' });
     }
 
     if (data.assigneeId) {
@@ -127,9 +136,12 @@ export async function updateTask(req, res, next) {
       return res.status(404).json({ success: false, message: 'Task not found' });
     }
 
-    const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id);
+    const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id, { requireWrite: true });
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+    if (workspace === 'READ_ONLY') {
+      return res.status(403).json({ success: false, message: 'Viewers have read-only access' });
     }
 
     if (data.assigneeId) {
@@ -178,9 +190,12 @@ export async function updateTaskStatus(req, res, next) {
       return res.status(404).json({ success: false, message: 'Task not found' });
     }
 
-    const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id);
+    const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id, { requireWrite: true });
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+    if (workspace === 'READ_ONLY') {
+      return res.status(403).json({ success: false, message: 'Viewers have read-only access' });
     }
 
     const prevStatus = task.status;
@@ -239,9 +254,12 @@ export async function addComment(req, res, next) {
       return res.status(404).json({ success: false, message: 'Task not found' });
     }
 
-    const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id);
+    const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id, { requireWrite: true });
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+    if (workspace === 'READ_ONLY') {
+      return res.status(403).json({ success: false, message: 'Viewers have read-only access' });
     }
 
     const comment = await Comment.create({

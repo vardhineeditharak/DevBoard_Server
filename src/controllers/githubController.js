@@ -4,6 +4,7 @@ import { Workspace } from '../models/Workspace.js';
 import { Task } from '../models/Task.js';
 import { Activity } from '../models/Activity.js';
 import { githubImportSchema, githubExtractSchema, convertIssueSchema } from '../validators/schemas.js';
+import { getMemberRole, canManageProjects, canEditTasks } from '../utils/permissions.js';
 import {
   parseGitHubRepoInput,
   fetchRepoMetadata,
@@ -14,7 +15,7 @@ import {
   fetchRepoCommits,
 } from '../integrations/github/githubService.js';
 
-async function findAuthorizedRepo(repoId, userId) {
+async function findAuthorizedRepo(repoId, userId, { requireWrite = false } = {}) {
   const repo = await GitHubRepository.findById(repoId);
   if (!repo) return { error: { status: 404, message: 'Repository not found' } };
 
@@ -23,6 +24,9 @@ async function findAuthorizedRepo(repoId, userId) {
     'members.user': userId,
   });
   if (!workspace) return { error: { status: 403, message: 'Access denied' } };
+  if (requireWrite && !canEditTasks(getMemberRole(workspace, userId))) {
+    return { error: { status: 403, message: 'Viewers have read-only access' } };
+  }
 
   return { repo };
 }
@@ -76,6 +80,12 @@ export async function importRepository(req, res, next) {
     });
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Not a member of this workspace' });
+    }
+    if (!canManageProjects(getMemberRole(workspace, req.user._id))) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only owners, admins, or maintainers can import repositories',
+      });
     }
 
     const meta = await fetchRepoMetadata(parsed.owner, parsed.repo);
@@ -234,7 +244,7 @@ export async function searchByUsername(req, res, next) {
 
 export async function convertIssueToTask(req, res, next) {
   try {
-    const { repo, error } = await findAuthorizedRepo(req.params.id, req.user._id);
+    const { repo, error } = await findAuthorizedRepo(req.params.id, req.user._id, { requireWrite: true });
     if (error) return res.status(error.status).json({ success: false, message: error.message });
 
     const { issueNumber, priority } = convertIssueSchema.parse(req.body);

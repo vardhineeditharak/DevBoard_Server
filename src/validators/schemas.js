@@ -33,9 +33,11 @@ export const workspaceSchema = z.object({
   description: z.string().trim().max(300).optional(),
 });
 
+const ASSIGNABLE_ROLE = z.enum(['admin', 'maintainer', 'developer', 'viewer']);
+
 export const addMemberSchema = z.object({
   email: z.string().trim().email().max(120),
-  role: z.enum(['admin', 'member']).default('member'),
+  role: ASSIGNABLE_ROLE.default('developer'),
 });
 
 export const createMemberSchema = z.object({
@@ -43,11 +45,11 @@ export const createMemberSchema = z.object({
   email: z.string().trim().email().max(120),
   password: z.string().min(8).max(100),
   roleTitle: z.string().trim().min(2).max(80).optional(),
-  role: z.enum(['admin', 'member']).default('member'),
+  role: ASSIGNABLE_ROLE.default('developer'),
 });
 
 export const updateMemberRoleSchema = z.object({
-  role: z.enum(['admin', 'member']),
+  role: ASSIGNABLE_ROLE,
 });
 
 export const projectSchema = z.object({

@@ -6,6 +6,7 @@ import { Activity } from '../models/Activity.js';
 import { GitHubRepository } from '../models/GitHubRepository.js';
 import { projectSchema } from '../validators/schemas.js';
 import { escapeRegex } from '../utils/regex.js';
+import { getMemberRole, canManageProjects, canDeleteProject } from '../utils/permissions.js';
 
 export async function createProject(req, res, next) {
   try {
@@ -16,6 +17,13 @@ export async function createProject(req, res, next) {
     });
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Not a member of this workspace' });
+    }
+    const role = getMemberRole(workspace, req.user._id);
+    if (!canManageProjects(role)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only owners, admins, or maintainers can create projects',
+      });
     }
 
     const project = await Project.create({
@@ -136,9 +144,12 @@ export async function updateProject(req, res, next) {
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Access denied' });
     }
-    const member = workspace.members.find((m) => m.user.toString() === req.user._id.toString());
-    if (!member || !['owner', 'admin'].includes(member.role)) {
-      return res.status(403).json({ success: false, message: 'Only workspace owners or admins can update projects' });
+    const role = getMemberRole(workspace, req.user._id);
+    if (!canManageProjects(role)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only workspace owners, admins, or maintainers can update projects',
+      });
     }
 
     delete data.workspaceId;
@@ -164,8 +175,8 @@ export async function deleteProject(req, res, next) {
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Access denied' });
     }
-    const member = workspace.members.find((m) => m.user.toString() === req.user._id.toString());
-    if (!member || !['owner', 'admin'].includes(member.role)) {
+    const role = getMemberRole(workspace, req.user._id);
+    if (!canDeleteProject(role)) {
       return res.status(403).json({ success: false, message: 'Only workspace owners or admins can delete projects' });
     }
 
