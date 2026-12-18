@@ -3,6 +3,7 @@ import { Workspace } from '../models/Workspace.js';
 import { Task } from '../models/Task.js';
 import { Comment } from '../models/Comment.js';
 import { Activity } from '../models/Activity.js';
+import { Notification } from '../models/Notification.js';
 import { GitHubRepository } from '../models/GitHubRepository.js';
 import { projectSchema } from '../validators/schemas.js';
 import { escapeRegex } from '../utils/regex.js';
@@ -188,6 +189,7 @@ export async function deleteProject(req, res, next) {
       Task.deleteMany({ projectId: project._id }),
       GitHubRepository.deleteMany({ projectId: project._id }),
       Activity.deleteMany({ projectId: project._id }),
+      Notification.deleteMany({ projectId: project._id }),
       project.deleteOne(),
     ]);
 

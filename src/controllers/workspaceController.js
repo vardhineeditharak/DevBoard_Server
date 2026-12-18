@@ -4,7 +4,9 @@ import { Project } from '../models/Project.js';
 import { Task } from '../models/Task.js';
 import { Comment } from '../models/Comment.js';
 import { Activity } from '../models/Activity.js';
+import { Notification } from '../models/Notification.js';
 import { GitHubRepository } from '../models/GitHubRepository.js';
+import { createNotification } from '../utils/notify.js';
 import {
   workspaceSchema,
   addMemberSchema,
@@ -115,6 +117,7 @@ export async function deleteWorkspace(req, res, next) {
       Project.deleteMany({ workspaceId: workspace._id }),
       GitHubRepository.deleteMany({ workspaceId: workspace._id }),
       Activity.deleteMany({ workspaceId: workspace._id }),
+      Notification.deleteMany({ workspaceId: workspace._id }),
     ]);
 
     res.json({ success: true, message: 'Workspace deleted' });
@@ -159,6 +162,15 @@ export async function addMember(req, res, next) {
       userId: req.user._id,
       type: 'workspace_joined',
       message: `${userToAdd.name} joined ${workspace.name} as ${role}`,
+    });
+
+    await createNotification({
+      recipientId: userToAdd._id,
+      actorId: req.user._id,
+      workspaceId: workspace._id,
+      type: 'workspace_added',
+      message: `${req.user.name} added you to ${workspace.name} as ${role}`,
+      link: '/workspaces',
     });
 
     const populated = await workspace.populate('members.user', 'name email roleTitle avatar');
@@ -251,6 +263,15 @@ export async function updateMemberRole(req, res, next) {
 
     target.role = role;
     await workspace.save();
+
+    await createNotification({
+      recipientId: target.user,
+      actorId: req.user._id,
+      workspaceId: workspace._id,
+      type: 'role_updated',
+      message: `${req.user.name} updated your role in ${workspace.name} to ${role}`,
+      link: '/workspaces',
+    });
 
     const populated = await workspace.populate('members.user', 'name email roleTitle avatar');
     res.json({ success: true, data: withMyRole(populated, req.user._id) });
