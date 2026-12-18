@@ -1,12 +1,22 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { register, login, logout, getMe, updateProfile } from '../controllers/authController.js';
 import { protect } from '../middleware/auth.js';
 
 const router = Router();
 
-router.post('/register', register);
-router.post('/login', login);
-router.post('/logout', protect, logout);
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test',
+  message: { success: false, message: 'Too many authentication attempts, please try again later.' },
+});
+
+router.post('/register', authLimiter, register);
+router.post('/login', authLimiter, login);
+router.post('/logout', logout);
 router.get('/me', protect, getMe);
 router.patch('/me', protect, updateProfile);
 

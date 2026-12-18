@@ -4,6 +4,16 @@ import { Activity } from '../models/Activity.js';
 import { signToken } from '../middleware/auth.js';
 import { registerSchema, loginSchema, updateProfileSchema } from '../validators/schemas.js';
 
+function setAuthCookie(res, token) {
+  const isProd = process.env.NODE_ENV === 'production';
+  res.cookie('devboard_token', token, {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+}
+
 export async function register(req, res, next) {
   try {
     const data = registerSchema.parse(req.body);
@@ -13,10 +23,12 @@ export async function register(req, res, next) {
     }
 
     const passwordHash = await User.hashPassword(data.password);
+    const randomSeed = `${data.email.split('@')[0]}-${Math.random().toString(36).slice(2, 8)}`;
     const user = await User.create({
       name: data.name,
       email: data.email,
       passwordHash,
+      avatar: randomSeed,
     });
 
     // Create a default personal workspace for new users
@@ -35,6 +47,7 @@ export async function register(req, res, next) {
     });
 
     const token = signToken(user._id);
+    setAuthCookie(res, token);
     res.status(201).json({
       success: true,
       token,
@@ -60,6 +73,7 @@ export async function login(req, res, next) {
     }
 
     const token = signToken(user._id);
+    setAuthCookie(res, token);
     res.json({
       success: true,
       token,
@@ -77,6 +91,12 @@ export async function login(req, res, next) {
 }
 
 export async function logout(req, res) {
+  const isProd = process.env.NODE_ENV === 'production';
+  res.clearCookie('devboard_token', {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
+  });
   res.json({ success: true, message: 'Logged out successfully' });
 }
 
@@ -101,6 +121,7 @@ export async function updateProfile(req, res, next) {
       {
         ...(data.name !== undefined ? { name: data.name } : {}),
         ...(data.roleTitle !== undefined ? { roleTitle: data.roleTitle } : {}),
+        ...(data.avatar !== undefined ? { avatar: data.avatar } : {}),
       },
       { new: true }
     );
