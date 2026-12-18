@@ -219,6 +219,40 @@ describe('DevBoard API Integration & Security Tests', () => {
     expect(ownerDelete.status).toBe(200);
   });
 
+  it('POST /api/auth/change-password and DELETE /api/auth/me work with password verification', async () => {
+    const reg = await request(app).post('/api/auth/register').send({
+      name: 'Settings Tester',
+      email: 'settings@devboard.dev',
+      password: 'Password123',
+    });
+    expect(reg.status).toBe(201);
+    const userToken = reg.body.token;
+
+    const wrongChange = await request(app)
+      .post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ currentPassword: 'WrongPassword', newPassword: 'NewPassword123' });
+    expect(wrongChange.status).toBe(401);
+
+    const okChange = await request(app)
+      .post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ currentPassword: 'Password123', newPassword: 'NewPassword123' });
+    expect(okChange.status).toBe(200);
+
+    const wrongDelete = await request(app)
+      .delete('/api/auth/me')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ password: 'Password123' });
+    expect(wrongDelete.status).toBe(401);
+
+    const okDelete = await request(app)
+      .delete('/api/auth/me')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ password: 'NewPassword123' });
+    expect(okDelete.status).toBe(200);
+  });
+
   it('POST /api/auth/logout clears session cookie', async () => {
     const res = await request(app).post('/api/auth/logout');
     expect(res.status).toBe(200);

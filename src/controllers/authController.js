@@ -2,9 +2,17 @@ import { User } from '../models/User.js';
 import { Workspace } from '../models/Workspace.js';
 import { Project } from '../models/Project.js';
 import { Task } from '../models/Task.js';
+import { Comment } from '../models/Comment.js';
+import { GitHubRepository } from '../models/GitHubRepository.js';
 import { Activity } from '../models/Activity.js';
 import { signToken } from '../middleware/auth.js';
-import { registerSchema, loginSchema, updateProfileSchema } from '../validators/schemas.js';
+import {
+  registerSchema,
+  loginSchema,
+  updateProfileSchema,
+  changePasswordSchema,
+  deleteAccountSchema,
+} from '../validators/schemas.js';
 
 function setAuthCookie(res, token) {
   const isProd = process.env.NODE_ENV === 'production';
@@ -258,6 +266,62 @@ export async function updateProfile(req, res, next) {
         roleTitle: updated.roleTitle,
       },
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function changePassword(req, res, next) {
+  try {
+    const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
+    const user = await User.findById(req.user._id).select('+passwordHash');
+    if (!user || !(await user.comparePassword(currentPassword))) {
+      return res.status(401).json({ success: false, message: 'Current password is incorrect' });
+    }
+
+    user.passwordHash = await User.hashPassword(newPassword);
+    await user.save();
+    res.json({ success: true, message: 'Password updated successfully' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteAccount(req, res, next) {
+  try {
+    const { password } = deleteAccountSchema.parse(req.body);
+    const user = await User.findById(req.user._id).select('+passwordHash');
+    if (!user || !(await user.comparePassword(password))) {
+      return res.status(401).json({ success: false, message: 'Incorrect password' });
+    }
+
+    const ownedWorkspaces = await Workspace.find({ owner: user._id }).select('_id');
+    const ownedIds = ownedWorkspaces.map((w) => w._id);
+    const ownedTasks = await Task.find({ workspaceId: { $in: ownedIds } }).select('_id');
+    const ownedTaskIds = ownedTasks.map((t) => t._id);
+
+    await Promise.all([
+      Comment.deleteMany({ taskId: { $in: ownedTaskIds } }),
+      Task.deleteMany({ workspaceId: { $in: ownedIds } }),
+      Project.deleteMany({ workspaceId: { $in: ownedIds } }),
+      GitHubRepository.deleteMany({ workspaceId: { $in: ownedIds } }),
+      Activity.deleteMany({ workspaceId: { $in: ownedIds } }),
+      Workspace.deleteMany({ _id: { $in: ownedIds } }),
+      Workspace.updateMany(
+        { 'members.user': user._id },
+        { $pull: { members: { user: user._id } } }
+      ),
+      User.deleteOne({ _id: user._id }),
+    ]);
+
+    const isProd = process.env.NODE_ENV === 'production';
+    res.clearCookie('devboard_token', {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: isProd ? 'none' : 'lax',
+    });
+
+    res.json({ success: true, message: 'Account deleted permanently' });
   } catch (err) {
     next(err);
   }

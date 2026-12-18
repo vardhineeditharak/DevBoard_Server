@@ -19,6 +19,15 @@ export const updateProfileSchema = z.object({
   avatar: z.string().trim().max(120).optional(),
 });
 
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(100),
+  newPassword: z.string().min(8).max(100),
+});
+
+export const deleteAccountSchema = z.object({
+  password: z.string().min(1).max(100),
+});
+
 export const workspaceSchema = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(300).optional(),
