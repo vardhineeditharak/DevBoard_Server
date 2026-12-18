@@ -12,6 +12,7 @@ let projectId;
 let taskId;
 
 beforeAll(async () => {
+  process.env.JWT_SECRET = 'test_jwt_secret_at_least_16_chars_long';
   mongoServer = await MongoMemoryServer.create();
   await mongoose.connect(mongoServer.getUri());
 });
@@ -28,7 +29,21 @@ describe('DevBoard API Integration & Security Tests', () => {
     expect(res.body.status).toBe('ok');
   });
 
-  it('POST /api/auth/register creates user & default workspace', async () => {
+  it('rejects unauthenticated requests to protected routes with 401', async () => {
+    const res = await request(app).get('/api/projects');
+    expect(res.status).toBe(401);
+  });
+
+  it('enforces minimum password length on registration', async () => {
+    const weak = await request(app).post('/api/auth/register').send({
+      name: 'Weak User',
+      email: 'weak@devboard.dev',
+      password: '123',
+    });
+    expect(weak.status).toBe(400);
+  });
+
+  it('POST /api/auth/register sets HttpOnly cookie & creates default workspace', async () => {
     const res = await request(app).post('/api/auth/register').send({
       name: 'Test User',
       email: 'test@devboard.dev',
@@ -36,6 +51,8 @@ describe('DevBoard API Integration & Security Tests', () => {
     });
     expect(res.status).toBe(201);
     expect(res.body.token).toBeTruthy();
+    const cookies = res.headers['set-cookie'] || [];
+    expect(cookies.some((c) => c.includes('devboard_token=') && c.includes('HttpOnly'))).toBe(true);
     token = res.body.token;
 
     const otherRes = await request(app).post('/api/auth/register').send({
@@ -69,20 +86,31 @@ describe('DevBoard API Integration & Security Tests', () => {
     expect(res.status).toBe(201);
     projectId = res.body.data._id;
 
-    // Cross-user workspace query must be rejected
     const forbidden = await request(app)
       .get(`/api/projects?workspaceId=${workspaceId}`)
       .set('Authorization', `Bearer ${otherToken}`);
     expect(forbidden.status).toBe(403);
 
-    // Regex special characters in search must not throw 500
     const regexSearch = await request(app)
       .get('/api/projects?search=(test[123')
       .set('Authorization', `Bearer ${token}`);
     expect(regexSearch.status).toBe(200);
   });
 
-  it('POST /api/tasks, PATCH status, and cross-user IDOR protection work', async () => {
+  it('enforces RBAC: regular member cannot delete owner project', async () => {
+    const inviteRes = await request(app)
+      .post(`/api/workspaces/${workspaceId}/members`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ email: 'other@devboard.dev', role: 'member' });
+    expect(inviteRes.status).toBe(200);
+
+    const deleteAttempt = await request(app)
+      .delete(`/api/projects/${projectId}`)
+      .set('Authorization', `Bearer ${otherToken}`);
+    expect(deleteAttempt.status).toBe(403);
+  });
+
+  it('POST /api/tasks, PATCH status, and creator/admin delete guard work', async () => {
     const createRes = await request(app)
       .post('/api/tasks')
       .set('Authorization', `Bearer ${token}`)
@@ -94,17 +122,11 @@ describe('DevBoard API Integration & Security Tests', () => {
     expect(createRes.status).toBe(201);
     taskId = createRes.body.data._id;
 
-    // Another user cannot read or mutate this task
-    const otherRead = await request(app)
-      .get(`/api/tasks/${taskId}`)
+    // Regular member (not creator) cannot delete owner's task
+    const memberDelete = await request(app)
+      .delete(`/api/tasks/${taskId}`)
       .set('Authorization', `Bearer ${otherToken}`);
-    expect(otherRead.status).toBe(403);
-
-    const otherStatus = await request(app)
-      .patch(`/api/tasks/${taskId}/status`)
-      .set('Authorization', `Bearer ${otherToken}`)
-      .send({ status: 'done' });
-    expect(otherStatus.status).toBe(403);
+    expect(memberDelete.status).toBe(403);
 
     const statusRes = await request(app)
       .patch(`/api/tasks/${taskId}/status`)
@@ -122,5 +144,12 @@ describe('DevBoard API Integration & Security Tests', () => {
     expect(res.body.data.stats.totalProjects).toBe(1);
     expect(res.body.data.stats.completedTasks).toBe(1);
     expect(res.body.data.chartData.length).toBe(10);
+  });
+
+  it('POST /api/auth/logout clears session cookie', async () => {
+    const res = await request(app).post('/api/auth/logout');
+    expect(res.status).toBe(200);
+    const cookies = res.headers['set-cookie'] || [];
+    expect(cookies.some((c) => c.includes('devboard_token=;'))).toBe(true);
   });
 });
