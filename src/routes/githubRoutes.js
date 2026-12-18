@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  extractRepository,
   importRepository,
   listRepositories,
   getRepository,
@@ -15,6 +16,7 @@ import { protect } from '../middleware/auth.js';
 const router = Router();
 router.use(protect);
 
+router.post('/extract', extractRepository);
 router.post('/import', importRepository);
 router.get('/repositories', listRepositories);
 router.get('/users/:username/repos', searchByUsername);

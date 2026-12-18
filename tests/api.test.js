@@ -3,6 +3,7 @@ import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import app from '../src/app.js';
+import { parseGitHubRepoInput } from '../src/integrations/github/githubService.js';
 
 let mongoServer;
 let token;
@@ -153,6 +154,15 @@ describe('DevBoard API Integration & Security Tests', () => {
     expect(res.body.user.email).toBe('john@devboard.dev');
     const cookies = res.headers['set-cookie'] || [];
     expect(cookies.some((c) => c.includes('devboard_token=') && c.includes('HttpOnly'))).toBe(true);
+  });
+
+  it('parseGitHubRepoInput extracts owner/repo from any GitHub URL format', () => {
+    expect(parseGitHubRepoInput('https://github.com/facebook/react')).toEqual({ owner: 'facebook', repo: 'react' });
+    expect(parseGitHubRepoInput('https://github.com/facebook/react/issues/123')).toEqual({ owner: 'facebook', repo: 'react' });
+    expect(parseGitHubRepoInput('https://github.com/vercel/next.js/pulls')).toEqual({ owner: 'vercel', repo: 'next.js' });
+    expect(parseGitHubRepoInput('github.com/expressjs/express/tree/master')).toEqual({ owner: 'expressjs', repo: 'express' });
+    expect(parseGitHubRepoInput('nodejs/node')).toEqual({ owner: 'nodejs', repo: 'node' });
+    expect(parseGitHubRepoInput('not-a-valid-url')).toBeNull();
   });
 
   it('POST /api/auth/logout clears session cookie', async () => {

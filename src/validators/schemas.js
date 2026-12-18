@@ -64,6 +64,10 @@ export const githubImportSchema = z.object({
   projectId: z.string().optional(),
 });
 
+export const githubExtractSchema = z.object({
+  repoUrl: z.string().trim().min(3).max(250),
+});
+
 export const convertIssueSchema = z.object({
   issueNumber: z.number().int().positive(),
   priority: z.enum(['low', 'medium', 'high']).default('medium'),

@@ -11,8 +11,10 @@ function assertValidSegment(value, label) {
 }
 
 export function parseGitHubRepoInput(input) {
-  const cleaned = input.trim().replace(/\.git$/, '').replace(/\/+$/, '');
-  const urlMatch = cleaned.match(/^https?:\/\/github\.com\/([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)$/i);
+  const cleaned = input.trim().replace(/\.git$/i, '').replace(/\/+$/, '');
+  const urlMatch = cleaned.match(
+    /^(?:https?:\/\/)?(?:www\.)?github\.com\/([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)(?:\/.*)?$/i
+  );
   if (urlMatch) {
     return { owner: urlMatch[1], repo: urlMatch[2] };
   }
@@ -84,10 +86,11 @@ export async function fetchUserRepos(username) {
   }));
 }
 
-export async function fetchRepoIssues(owner, repo) {
+export async function fetchRepoIssues(owner, repo, state = 'all') {
   const safeOwner = assertValidSegment(owner, 'owner');
   const safeRepo = assertValidSegment(repo, 'repository');
-  const data = await githubFetch(`/repos/${safeOwner}/${safeRepo}/issues?state=open&per_page=20`);
+  const safeState = ['open', 'closed', 'all'].includes(state) ? state : 'all';
+  const data = await githubFetch(`/repos/${safeOwner}/${safeRepo}/issues?state=${safeState}&per_page=30`);
   return data
     .filter((item) => !item.pull_request)
     .map((issue) => ({
@@ -127,10 +130,11 @@ export async function fetchRepoIssue(owner, repo, issueNumber) {
   };
 }
 
-export async function fetchRepoPulls(owner, repo) {
+export async function fetchRepoPulls(owner, repo, state = 'all') {
   const safeOwner = assertValidSegment(owner, 'owner');
   const safeRepo = assertValidSegment(repo, 'repository');
-  const data = await githubFetch(`/repos/${safeOwner}/${safeRepo}/pulls?state=all&per_page=20`);
+  const safeState = ['open', 'closed', 'all'].includes(state) ? state : 'all';
+  const data = await githubFetch(`/repos/${safeOwner}/${safeRepo}/pulls?state=${safeState}&per_page=30`);
   return data.map((pr) => ({
     id: pr.id,
     number: pr.number,

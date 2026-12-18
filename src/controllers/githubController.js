@@ -3,7 +3,7 @@ import { Project } from '../models/Project.js';
 import { Workspace } from '../models/Workspace.js';
 import { Task } from '../models/Task.js';
 import { Activity } from '../models/Activity.js';
-import { githubImportSchema, convertIssueSchema } from '../validators/schemas.js';
+import { githubImportSchema, githubExtractSchema, convertIssueSchema } from '../validators/schemas.js';
 import {
   parseGitHubRepoInput,
   fetchRepoMetadata,
@@ -25,6 +25,38 @@ async function findAuthorizedRepo(repoId, userId) {
   if (!workspace) return { error: { status: 403, message: 'Access denied' } };
 
   return { repo };
+}
+
+export async function extractRepository(req, res, next) {
+  try {
+    const { repoUrl } = githubExtractSchema.parse(req.body);
+    const parsed = parseGitHubRepoInput(repoUrl);
+    if (!parsed) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid GitHub URL or owner/repo format',
+      });
+    }
+
+    const [repository, issues, pulls, commits] = await Promise.all([
+      fetchRepoMetadata(parsed.owner, parsed.repo),
+      fetchRepoIssues(parsed.owner, parsed.repo, 'all'),
+      fetchRepoPulls(parsed.owner, parsed.repo, 'all'),
+      fetchRepoCommits(parsed.owner, parsed.repo),
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        repository,
+        issues,
+        pulls,
+        commits,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
 }
 
 export async function importRepository(req, res, next) {
