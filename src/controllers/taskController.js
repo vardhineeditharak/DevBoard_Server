@@ -1,0 +1,251 @@
+import { Task } from '../models/Task.js';
+import { Project } from '../models/Project.js';
+import { Workspace } from '../models/Workspace.js';
+import { Comment } from '../models/Comment.js';
+import { Activity } from '../models/Activity.js';
+import { taskSchema, commentSchema } from '../validators/schemas.js';
+import { escapeRegex } from '../utils/regex.js';
+
+async function verifyWorkspaceAccess(workspaceId, userId) {
+  return Workspace.findOne({ _id: workspaceId, 'members.user': userId });
+}
+
+export async function createTask(req, res, next) {
+  try {
+    const data = taskSchema.parse(req.body);
+    const project = await Project.findById(data.projectId);
+    if (!project) {
+      return res.status(404).json({ success: false, message: 'Project not found' });
+    }
+
+    const workspace = await verifyWorkspaceAccess(project.workspaceId, req.user._id);
+    if (!workspace) {
+      return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+
+    if (data.assigneeId) {
+      const isAssigneeMember = workspace.members.some(
+        (m) => m.user.toString() === data.assigneeId
+      );
+      if (!isAssigneeMember) {
+        return res.status(400).json({ success: false, message: 'Assignee must be a workspace member' });
+      }
+    }
+
+    const task = await Task.create({
+      ...data,
+      workspaceId: project.workspaceId,
+      dueDate: data.dueDate ? new Date(data.dueDate) : null,
+      createdBy: req.user._id,
+    });
+
+    await Activity.create({
+      workspaceId: project.workspaceId,
+      projectId: project._id,
+      userId: req.user._id,
+      type: 'task_created',
+      message: `Created task "${task.title}"`,
+    });
+
+    const populated = await task.populate('assigneeId', 'name email');
+    res.status(201).json({ success: true, data: populated });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getTasks(req, res, next) {
+  try {
+    const { projectId, status, priority, search, assigneeId } = req.query;
+    const userWorkspaces = await Workspace.find({ 'members.user': req.user._id }).select('_id');
+    const workspaceIds = userWorkspaces.map((w) => w._id);
+
+    const filter = { workspaceId: { $in: workspaceIds } };
+    if (projectId) filter.projectId = projectId;
+    if (status && status !== 'all') filter.status = status;
+    if (priority && priority !== 'all') filter.priority = priority;
+    if (assigneeId === 'me') filter.assigneeId = req.user._id;
+    else if (assigneeId) filter.assigneeId = assigneeId;
+
+    if (search) {
+      const safe = escapeRegex(search);
+      filter.$or = [
+        { title: { $regex: safe, $options: 'i' } },
+        { description: { $regex: safe, $options: 'i' } },
+      ];
+    }
+
+    const tasks = await Task.find(filter)
+      .populate('projectId', 'name color')
+      .populate('assigneeId', 'name email')
+      .sort('order -createdAt');
+
+    res.json({ success: true, data: tasks });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getTask(req, res, next) {
+  try {
+    const task = await Task.findById(req.params.id)
+      .populate('projectId', 'name color')
+      .populate('assigneeId', 'name email')
+      .populate('createdBy', 'name email');
+
+    if (!task) {
+      return res.status(404).json({ success: false, message: 'Task not found' });
+    }
+
+    const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id);
+    if (!workspace) {
+      return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+
+    const comments = await Comment.find({ taskId: task._id })
+      .populate('userId', 'name email')
+      .sort('createdAt');
+
+    res.json({ success: true, data: { ...task.toObject(), comments } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateTask(req, res, next) {
+  try {
+    const data = taskSchema.partial().parse(req.body);
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      return res.status(404).json({ success: false, message: 'Task not found' });
+    }
+
+    const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id);
+    if (!workspace) {
+      return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+
+    if (data.assigneeId) {
+      const isAssigneeMember = workspace.members.some(
+        (m) => m.user.toString() === data.assigneeId
+      );
+      if (!isAssigneeMember) {
+        return res.status(400).json({ success: false, message: 'Assignee must be a workspace member' });
+      }
+    }
+
+    delete data.projectId;
+    const prevStatus = task.status;
+    Object.assign(task, data);
+    if (data.dueDate !== undefined) {
+      task.dueDate = data.dueDate ? new Date(data.dueDate) : null;
+    }
+    await task.save();
+
+    if (prevStatus !== 'done' && task.status === 'done') {
+      await Activity.create({
+        workspaceId: task.workspaceId,
+        projectId: task.projectId,
+        userId: req.user._id,
+        type: 'task_completed',
+        message: `Task "${task.title}" completed`,
+      });
+    }
+
+    const populated = await task.populate('assigneeId', 'name email');
+    res.json({ success: true, data: populated });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateTaskStatus(req, res, next) {
+  try {
+    const { status, order } = req.body;
+    if (!['todo', 'in-progress', 'review', 'done'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Invalid status' });
+    }
+
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      return res.status(404).json({ success: false, message: 'Task not found' });
+    }
+
+    const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id);
+    if (!workspace) {
+      return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+
+    const prevStatus = task.status;
+    task.status = status;
+    if (typeof order === 'number') task.order = order;
+    await task.save();
+
+    if (prevStatus !== 'done' && status === 'done') {
+      await Activity.create({
+        workspaceId: task.workspaceId,
+        projectId: task.projectId,
+        userId: req.user._id,
+        type: 'task_completed',
+        message: `Task "${task.title}" completed`,
+      });
+    }
+
+    res.json({ success: true, data: task });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteTask(req, res, next) {
+  try {
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      return res.status(404).json({ success: false, message: 'Task not found' });
+    }
+
+    const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id);
+    if (!workspace) {
+      return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+
+    await Promise.all([task.deleteOne(), Comment.deleteMany({ taskId: task._id })]);
+    res.json({ success: true, message: 'Task deleted' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function addComment(req, res, next) {
+  try {
+    const { content } = commentSchema.parse(req.body);
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      return res.status(404).json({ success: false, message: 'Task not found' });
+    }
+
+    const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id);
+    if (!workspace) {
+      return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+
+    const comment = await Comment.create({
+      taskId: task._id,
+      userId: req.user._id,
+      content,
+    });
+
+    await Activity.create({
+      workspaceId: task.workspaceId,
+      projectId: task.projectId,
+      userId: req.user._id,
+      type: 'comment_added',
+      message: `New comment on "${task.title}"`,
+    });
+
+    const populated = await comment.populate('userId', 'name email');
+    res.status(201).json({ success: true, data: populated });
+  } catch (err) {
+    next(err);
+  }
+}
