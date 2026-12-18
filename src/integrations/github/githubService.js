@@ -1,8 +1,18 @@
 const GITHUB_API = 'https://api.github.com';
+const SEGMENT_RE = /^[a-zA-Z0-9_.-]+$/;
+
+function assertValidSegment(value, label) {
+  if (!value || !SEGMENT_RE.test(value)) {
+    const err = new Error(`Invalid GitHub ${label}`);
+    err.statusCode = 400;
+    throw err;
+  }
+  return encodeURIComponent(value);
+}
 
 export function parseGitHubRepoInput(input) {
   const cleaned = input.trim().replace(/\.git$/, '').replace(/\/+$/, '');
-  const urlMatch = cleaned.match(/github\.com\/([^/]+)\/([^/]+)/i);
+  const urlMatch = cleaned.match(/^https?:\/\/github\.com\/([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)$/i);
   if (urlMatch) {
     return { owner: urlMatch[1], repo: urlMatch[2] };
   }
@@ -24,7 +34,7 @@ async function githubFetch(path) {
 
   const res = await fetch(`${GITHUB_API}${path}`, { headers });
   if (res.status === 404) {
-    const err = new Error('GitHub repository or user not found');
+    const err = new Error('GitHub repository, issue, or user not found');
     err.statusCode = 404;
     throw err;
   }
@@ -42,7 +52,9 @@ async function githubFetch(path) {
 }
 
 export async function fetchRepoMetadata(owner, repo) {
-  const data = await githubFetch(`/repos/${owner}/${repo}`);
+  const safeOwner = assertValidSegment(owner, 'owner');
+  const safeRepo = assertValidSegment(repo, 'repository');
+  const data = await githubFetch(`/repos/${safeOwner}/${safeRepo}`);
   return {
     owner: data.owner?.login || owner,
     repo: data.name || repo,
@@ -58,7 +70,8 @@ export async function fetchRepoMetadata(owner, repo) {
 }
 
 export async function fetchUserRepos(username) {
-  const data = await githubFetch(`/users/${encodeURIComponent(username)}/repos?sort=updated&per_page=12`);
+  const safeUser = assertValidSegment(username, 'username');
+  const data = await githubFetch(`/users/${safeUser}/repos?sort=updated&per_page=12`);
   return data.map((r) => ({
     owner: r.owner?.login || username,
     repo: r.name,
@@ -72,8 +85,9 @@ export async function fetchUserRepos(username) {
 }
 
 export async function fetchRepoIssues(owner, repo) {
-  const data = await githubFetch(`/repos/${owner}/${repo}/issues?state=open&per_page=20`);
-  // GitHub's issues endpoint includes PRs; filter them out
+  const safeOwner = assertValidSegment(owner, 'owner');
+  const safeRepo = assertValidSegment(repo, 'repository');
+  const data = await githubFetch(`/repos/${safeOwner}/${safeRepo}/issues?state=open&per_page=20`);
   return data
     .filter((item) => !item.pull_request)
     .map((issue) => ({
@@ -90,8 +104,33 @@ export async function fetchRepoIssues(owner, repo) {
     }));
 }
 
+export async function fetchRepoIssue(owner, repo, issueNumber) {
+  const safeOwner = assertValidSegment(owner, 'owner');
+  const safeRepo = assertValidSegment(repo, 'repository');
+  const num = Number(issueNumber);
+  if (!Number.isInteger(num) || num <= 0) {
+    const err = new Error('Invalid issue number');
+    err.statusCode = 400;
+    throw err;
+  }
+  const issue = await githubFetch(`/repos/${safeOwner}/${safeRepo}/issues/${num}`);
+  if (issue.pull_request) {
+    const err = new Error('Pull requests cannot be converted as issues');
+    err.statusCode = 400;
+    throw err;
+  }
+  return {
+    number: issue.number,
+    title: issue.title,
+    body: issue.body || '',
+    url: issue.html_url,
+  };
+}
+
 export async function fetchRepoPulls(owner, repo) {
-  const data = await githubFetch(`/repos/${owner}/${repo}/pulls?state=all&per_page=20`);
+  const safeOwner = assertValidSegment(owner, 'owner');
+  const safeRepo = assertValidSegment(repo, 'repository');
+  const data = await githubFetch(`/repos/${safeOwner}/${safeRepo}/pulls?state=all&per_page=20`);
   return data.map((pr) => ({
     id: pr.id,
     number: pr.number,
@@ -106,7 +145,9 @@ export async function fetchRepoPulls(owner, repo) {
 }
 
 export async function fetchRepoCommits(owner, repo) {
-  const data = await githubFetch(`/repos/${owner}/${repo}/commits?per_page=15`);
+  const safeOwner = assertValidSegment(owner, 'owner');
+  const safeRepo = assertValidSegment(repo, 'repository');
+  const data = await githubFetch(`/repos/${safeOwner}/${safeRepo}/commits?per_page=15`);
   return data.map((c) => ({
     sha: c.sha?.slice(0, 7),
     message: c.commit?.message?.split('\n')[0] || '',

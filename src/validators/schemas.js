@@ -2,18 +2,19 @@ import { z } from 'zod';
 
 export const registerSchema = z.object({
   name: z.string().trim().min(2).max(80),
-  email: z.string().trim().email(),
-  password: z.string().min(6).max(100),
+  email: z.string().trim().email().max(120),
+  password: z.string().min(8).max(100),
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().email(),
-  password: z.string().min(1),
+  email: z.string().trim().email().max(120),
+  password: z.string().min(1).max(100),
 });
 
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   roleTitle: z.string().trim().min(2).max(80).optional(),
+  avatar: z.string().trim().max(120).optional(),
 });
 
 export const workspaceSchema = z.object({
@@ -22,7 +23,7 @@ export const workspaceSchema = z.object({
 });
 
 export const addMemberSchema = z.object({
-  email: z.string().trim().email(),
+  email: z.string().trim().email().max(120),
   role: z.enum(['admin', 'member']).default('member'),
 });
 
@@ -31,7 +32,7 @@ export const projectSchema = z.object({
   description: z.string().trim().max(1000).optional(),
   workspaceId: z.string().min(1),
   status: z.enum(['planning', 'active', 'completed', 'archived']).optional(),
-  color: z.string().optional(),
+  color: z.string().max(20).optional(),
 });
 
 export const taskSchema = z.object({
@@ -42,8 +43,15 @@ export const taskSchema = z.object({
   status: z.enum(['todo', 'in-progress', 'review', 'done']).optional(),
   priority: z.enum(['low', 'medium', 'high']).optional(),
   dueDate: z.string().nullable().optional(),
-  githubIssueNumber: z.number().nullable().optional(),
-  githubIssueUrl: z.string().optional(),
+  githubIssueNumber: z.number().int().positive().nullable().optional(),
+  githubIssueUrl: z
+    .string()
+    .trim()
+    .max(300)
+    .refine((v) => !v || /^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+$/i.test(v), {
+      message: 'Must be a valid GitHub issue URL',
+    })
+    .optional(),
 });
 
 export const commentSchema = z.object({
@@ -51,15 +59,12 @@ export const commentSchema = z.object({
 });
 
 export const githubImportSchema = z.object({
-  repoUrl: z.string().trim().min(3),
+  repoUrl: z.string().trim().min(3).max(250),
   workspaceId: z.string().min(1),
   projectId: z.string().optional(),
 });
 
 export const convertIssueSchema = z.object({
-  title: z.string().trim().min(2).max(160),
-  body: z.string().trim().max(3000).optional(),
   issueNumber: z.number().int().positive(),
-  issueUrl: z.string().url(),
   priority: z.enum(['low', 'medium', 'high']).default('medium'),
 });

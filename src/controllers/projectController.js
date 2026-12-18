@@ -100,17 +100,22 @@ export async function getProject(req, res, next) {
     const workspace = await Workspace.findOne({
       _id: project.workspaceId,
       'members.user': req.user._id,
-    });
+    }).populate('members.user', 'name email roleTitle avatar');
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Access denied' });
     }
 
     const [tasks, githubRepo] = await Promise.all([
-      Task.find({ projectId: project._id }).populate('assigneeId', 'name email').sort('order -createdAt'),
+      Task.find({ projectId: project._id }).populate('assigneeId', 'name email avatar').sort('order -createdAt'),
       GitHubRepository.findOne({ projectId: project._id }),
     ]);
 
-    res.json({ success: true, data: { ...project, tasks, githubRepo } });
+    const members = workspace.members.map((m) => ({
+      ...m.user.toObject(),
+      role: m.role,
+    }));
+
+    res.json({ success: true, data: { ...project, tasks, githubRepo, members } });
   } catch (err) {
     next(err);
   }
@@ -130,6 +135,10 @@ export async function updateProject(req, res, next) {
     });
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+    const member = workspace.members.find((m) => m.user.toString() === req.user._id.toString());
+    if (!member || !['owner', 'admin'].includes(member.role)) {
+      return res.status(403).json({ success: false, message: 'Only workspace owners or admins can update projects' });
     }
 
     delete data.workspaceId;
@@ -154,6 +163,10 @@ export async function deleteProject(req, res, next) {
     });
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+    const member = workspace.members.find((m) => m.user.toString() === req.user._id.toString());
+    if (!member || !['owner', 'admin'].includes(member.role)) {
+      return res.status(403).json({ success: false, message: 'Only workspace owners or admins can delete projects' });
     }
 
     const tasks = await Task.find({ projectId: project._id }).select('_id');

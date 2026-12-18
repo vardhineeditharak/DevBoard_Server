@@ -39,14 +39,24 @@ function buildChartSeries(tasks, range) {
 export async function getDashboardStats(req, res, next) {
   try {
     const range = ['7D', '30D', '90D'].includes(req.query.range) ? req.query.range : '7D';
+    const { workspaceId } = req.query;
     const userWorkspaces = await Workspace.find({ 'members.user': req.user._id }).select('_id');
-    const workspaceIds = userWorkspaces.map((w) => w._id);
+    const allWorkspaceIds = userWorkspaces.map((w) => w._id);
+
+    if (workspaceId) {
+      const isMember = allWorkspaceIds.some((id) => id.toString() === String(workspaceId));
+      if (!isMember) {
+        return res.status(403).json({ success: false, message: 'Not a member of this workspace' });
+      }
+    }
+
+    const scopeQuery = workspaceId ? workspaceId : { $in: allWorkspaceIds };
 
     const [projects, tasks, repos, activities] = await Promise.all([
-      Project.find({ workspaceId: { $in: workspaceIds } }).sort('-updatedAt').lean(),
-      Task.find({ workspaceId: { $in: workspaceIds } }).populate('projectId', 'name').lean(),
-      GitHubRepository.find({ workspaceId: { $in: workspaceIds } }).lean(),
-      Activity.find({ workspaceId: { $in: workspaceIds } })
+      Project.find({ workspaceId: scopeQuery }).sort('-updatedAt').lean(),
+      Task.find({ workspaceId: scopeQuery }).populate('projectId', 'name').lean(),
+      GitHubRepository.find({ workspaceId: scopeQuery }).lean(),
+      Activity.find({ workspaceId: scopeQuery })
         .populate('userId', 'name')
         .sort('-createdAt')
         .limit(8)

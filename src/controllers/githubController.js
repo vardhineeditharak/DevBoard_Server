@@ -9,6 +9,7 @@ import {
   fetchRepoMetadata,
   fetchUserRepos,
   fetchRepoIssues,
+  fetchRepoIssue,
   fetchRepoPulls,
   fetchRepoCommits,
 } from '../integrations/github/githubService.js';
@@ -100,9 +101,20 @@ export async function importRepository(req, res, next) {
 
 export async function listRepositories(req, res, next) {
   try {
+    const { workspaceId } = req.query;
     const userWorkspaces = await Workspace.find({ 'members.user': req.user._id }).select('_id');
     const workspaceIds = userWorkspaces.map((w) => w._id);
-    const repos = await GitHubRepository.find({ workspaceId: { $in: workspaceIds } })
+
+    if (workspaceId) {
+      const isMember = workspaceIds.some((id) => id.toString() === String(workspaceId));
+      if (!isMember) {
+        return res.status(403).json({ success: false, message: 'Not a member of this workspace' });
+      }
+    }
+
+    const repos = await GitHubRepository.find({
+      workspaceId: workspaceId ? workspaceId : { $in: workspaceIds },
+    })
       .populate('projectId', 'name status')
       .sort('-syncedAt');
     res.json({ success: true, data: repos });
@@ -193,7 +205,7 @@ export async function convertIssueToTask(req, res, next) {
     const { repo, error } = await findAuthorizedRepo(req.params.id, req.user._id);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
 
-    const { title, body, issueNumber, issueUrl, priority } = convertIssueSchema.parse(req.body);
+    const { issueNumber, priority } = convertIssueSchema.parse(req.body);
 
     const existingTask = await Task.findOne({
       projectId: repo.projectId,
@@ -206,15 +218,18 @@ export async function convertIssueToTask(req, res, next) {
       });
     }
 
+    // Fetch canonical issue details directly from GitHub API
+    const canonical = await fetchRepoIssue(repo.owner, repo.repo, issueNumber);
+
     const task = await Task.create({
-      title,
-      description: body || `Imported from GitHub issue #${issueNumber}`,
+      title: String(canonical.title).slice(0, 160),
+      description: String(canonical.body || `Imported from GitHub issue #${canonical.number}`).slice(0, 3000),
       projectId: repo.projectId,
       workspaceId: repo.workspaceId,
       status: 'todo',
       priority,
-      githubIssueNumber: issueNumber,
-      githubIssueUrl: issueUrl,
+      githubIssueNumber: canonical.number,
+      githubIssueUrl: canonical.url,
       createdBy: req.user._id,
     });
 
@@ -223,7 +238,7 @@ export async function convertIssueToTask(req, res, next) {
       projectId: repo.projectId,
       userId: req.user._id,
       type: 'task_created',
-      message: `Converted GitHub issue #${issueNumber} into task "${task.title}"`,
+      message: `Converted GitHub issue #${canonical.number} into task "${task.title}"`,
     });
 
     res.status(201).json({ success: true, data: task });

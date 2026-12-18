@@ -56,11 +56,18 @@ export async function createTask(req, res, next) {
 
 export async function getTasks(req, res, next) {
   try {
-    const { projectId, status, priority, search, assigneeId } = req.query;
+    const { projectId, workspaceId, status, priority, search, assigneeId } = req.query;
     const userWorkspaces = await Workspace.find({ 'members.user': req.user._id }).select('_id');
     const workspaceIds = userWorkspaces.map((w) => w._id);
 
-    const filter = { workspaceId: { $in: workspaceIds } };
+    if (workspaceId) {
+      const isMember = workspaceIds.some((id) => id.toString() === String(workspaceId));
+      if (!isMember) {
+        return res.status(403).json({ success: false, message: 'Not a member of this workspace' });
+      }
+    }
+
+    const filter = { workspaceId: workspaceId ? workspaceId : { $in: workspaceIds } };
     if (projectId) filter.projectId = projectId;
     if (status && status !== 'all') filter.status = status;
     if (priority && priority !== 'all') filter.priority = priority;
@@ -77,7 +84,7 @@ export async function getTasks(req, res, next) {
 
     const tasks = await Task.find(filter)
       .populate('projectId', 'name color')
-      .populate('assigneeId', 'name email')
+      .populate('assigneeId', 'name email avatar')
       .sort('order -createdAt');
 
     res.json({ success: true, data: tasks });
@@ -103,7 +110,7 @@ export async function getTask(req, res, next) {
     }
 
     const comments = await Comment.find({ taskId: task._id })
-      .populate('userId', 'name email')
+      .populate('userId', 'name email avatar')
       .sort('createdAt');
 
     res.json({ success: true, data: { ...task.toObject(), comments } });
@@ -178,7 +185,9 @@ export async function updateTaskStatus(req, res, next) {
 
     const prevStatus = task.status;
     task.status = status;
-    if (typeof order === 'number') task.order = order;
+    if (typeof order === 'number' && Number.isFinite(order) && order >= 0 && order <= 10000) {
+      task.order = Math.floor(order);
+    }
     await task.save();
 
     if (prevStatus !== 'done' && status === 'done') {
@@ -207,6 +216,12 @@ export async function deleteTask(req, res, next) {
     const workspace = await verifyWorkspaceAccess(task.workspaceId, req.user._id);
     if (!workspace) {
       return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+    const member = workspace.members.find((m) => m.user.toString() === req.user._id.toString());
+    const isPrivileged = member && ['owner', 'admin'].includes(member.role);
+    const isCreator = task.createdBy?.toString() === req.user._id.toString();
+    if (!isPrivileged && !isCreator) {
+      return res.status(403).json({ success: false, message: 'Only task creators, admins, or owners can delete tasks' });
     }
 
     await Promise.all([task.deleteOne(), Comment.deleteMany({ taskId: task._id })]);

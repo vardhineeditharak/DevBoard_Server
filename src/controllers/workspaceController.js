@@ -32,8 +32,8 @@ export async function createWorkspace(req, res, next) {
 export async function getWorkspaces(req, res, next) {
   try {
     const workspaces = await Workspace.find({ 'members.user': req.user._id })
-      .populate('owner', 'name email')
-      .populate('members.user', 'name email roleTitle')
+      .populate('owner', 'name email avatar')
+      .populate('members.user', 'name email roleTitle avatar')
       .sort('-createdAt');
     res.json({ success: true, data: workspaces });
   } catch (err) {
