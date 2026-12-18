@@ -13,10 +13,18 @@ import { notFound, errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
 
+// Required behind Render / reverse proxies so express-rate-limit & secure cookies work
+app.set('trust proxy', 1);
+
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
     credentials: true,
   })
 );
@@ -25,6 +33,10 @@ app.use(cookieParser());
 if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));
 }
+
+app.get('/', (req, res) => {
+  res.json({ success: true, status: 'ok', service: 'devboard-api' });
+});
 
 app.get('/api/health', (req, res) => {
   res.json({ success: true, status: 'ok', service: 'devboard-api' });
