@@ -54,7 +54,10 @@ export async function getDashboardStats(req, res, next) {
 
     const [projects, tasks, repos, activities] = await Promise.all([
       Project.find({ workspaceId: scopeQuery }).sort('-updatedAt').lean(),
-      Task.find({ workspaceId: scopeQuery }).populate('projectId', 'name').lean(),
+      Task.find({ workspaceId: scopeQuery })
+        .populate('projectId', 'name')
+        .populate('assigneeId', 'name avatar email')
+        .lean(),
       GitHubRepository.find({ workspaceId: scopeQuery }).lean(),
       Activity.find({ workspaceId: scopeQuery })
         .populate('userId', 'name')
@@ -63,8 +66,75 @@ export async function getDashboardStats(req, res, next) {
         .lean(),
     ]);
 
+    const now = new Date();
     const completedTasks = tasks.filter((t) => t.status === 'done').length;
     const pendingTasks = tasks.filter((t) => t.status !== 'done').length;
+    const overdueCount = tasks.filter(
+      (t) => t.status !== 'done' && t.dueDate && new Date(t.dueDate) < now
+    ).length;
+
+    const statusBreakdown = {
+      todo: 0,
+      'in-progress': 0,
+      review: 0,
+      done: 0,
+    };
+    const priorityBreakdown = {
+      high: { total: 0, open: 0 },
+      medium: { total: 0, open: 0 },
+      low: { total: 0, open: 0 },
+    };
+    const subtaskStats = { total: 0, completed: 0 };
+    const labelMap = new Map();
+    const workloadMap = new Map();
+
+    for (const task of tasks) {
+      if (Object.prototype.hasOwnProperty.call(statusBreakdown, task.status)) {
+        statusBreakdown[task.status] += 1;
+      }
+      if (Object.prototype.hasOwnProperty.call(priorityBreakdown, task.priority)) {
+        priorityBreakdown[task.priority].total += 1;
+        if (task.status !== 'done') {
+          priorityBreakdown[task.priority].open += 1;
+        }
+      }
+
+      if (Array.isArray(task.subtasks)) {
+        subtaskStats.total += task.subtasks.length;
+        subtaskStats.completed += task.subtasks.filter((s) => s.completed).length;
+      }
+
+      if (Array.isArray(task.labels)) {
+        for (const label of task.labels) {
+          if (!label) continue;
+          labelMap.set(label, (labelMap.get(label) || 0) + 1);
+        }
+      }
+
+      if (task.assigneeId && task.assigneeId._id) {
+        const uid = task.assigneeId._id.toString();
+        const current = workloadMap.get(uid) || {
+          userId: uid,
+          name: task.assigneeId.name || 'Developer',
+          avatar: task.assigneeId.avatar || '',
+          assigned: 0,
+          completed: 0,
+          inProgress: 0,
+        };
+        current.assigned += 1;
+        if (task.status === 'done') current.completed += 1;
+        if (task.status === 'in-progress' || task.status === 'review') current.inProgress += 1;
+        workloadMap.set(uid, current);
+      }
+    }
+
+    const memberWorkload = Array.from(workloadMap.values()).sort(
+      (a, b) => b.assigned - a.assigned
+    );
+    const labelCounts = Array.from(labelMap.entries())
+      .map(([label, count]) => ({ label, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
 
     const upcomingDeadlines = tasks
       .filter((t) => t.status !== 'done' && t.dueDate)
@@ -93,8 +163,14 @@ export async function getDashboardStats(req, res, next) {
           totalProjects: projects.length,
           completedTasks,
           pendingTasks,
+          overdueCount,
           githubRepos: repos.length,
         },
+        statusBreakdown,
+        priorityBreakdown,
+        memberWorkload,
+        subtaskStats,
+        labelCounts,
         recentProjects,
         recentActivity: activities,
         upcomingDeadlines,

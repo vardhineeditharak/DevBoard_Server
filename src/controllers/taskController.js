@@ -1,11 +1,42 @@
+import mongoose from 'mongoose';
 import { Task } from '../models/Task.js';
 import { Project } from '../models/Project.js';
 import { Workspace } from '../models/Workspace.js';
 import { Comment } from '../models/Comment.js';
 import { Activity } from '../models/Activity.js';
+import { Notification } from '../models/Notification.js';
 import { taskSchema, commentSchema } from '../validators/schemas.js';
 import { escapeRegex } from '../utils/regex.js';
 import { getMemberRole, canEditTasks } from '../utils/permissions.js';
+import { createNotification, notifyMany } from '../utils/notify.js';
+
+function dedupeLabels(labels) {
+  if (!Array.isArray(labels)) return undefined;
+  const seen = new Set();
+  const result = [];
+  for (const raw of labels) {
+    const clean = String(raw || '').trim().toLowerCase();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    result.push(clean);
+    if (result.length >= 8) break;
+  }
+  return result;
+}
+
+function sanitizeSubtasks(subtasks) {
+  if (!Array.isArray(subtasks)) return undefined;
+  return subtasks.slice(0, 30).map((s) => {
+    const entry = {
+      title: String(s.title || '').trim(),
+      completed: Boolean(s.completed),
+    };
+    if (s._id && mongoose.isValidObjectId(s._id)) {
+      entry._id = s._id;
+    }
+    return entry;
+  });
+}
 
 async function verifyWorkspaceAccess(workspaceId, userId, { requireWrite = false } = {}) {
   const workspace = await Workspace.findOne({ _id: workspaceId, 'members.user': userId });
@@ -43,6 +74,8 @@ export async function createTask(req, res, next) {
 
     const task = await Task.create({
       ...data,
+      labels: dedupeLabels(data.labels) || [],
+      subtasks: sanitizeSubtasks(data.subtasks) || [],
       workspaceId: project.workspaceId,
       dueDate: data.dueDate ? new Date(data.dueDate) : null,
       createdBy: req.user._id,
@@ -56,7 +89,20 @@ export async function createTask(req, res, next) {
       message: `Created task "${task.title}"`,
     });
 
-    const populated = await task.populate('assigneeId', 'name email');
+    if (task.assigneeId) {
+      await createNotification({
+        recipientId: task.assigneeId,
+        actorId: req.user._id,
+        workspaceId: project.workspaceId,
+        projectId: project._id,
+        taskId: task._id,
+        type: 'task_assigned',
+        message: `${req.user.name} assigned you to "${task.title}"`,
+        link: `/projects/${project._id}`,
+      });
+    }
+
+    const populated = await task.populate('assigneeId', 'name email avatar');
     res.status(201).json({ success: true, data: populated });
   } catch (err) {
     next(err);
@@ -106,8 +152,8 @@ export async function getTask(req, res, next) {
   try {
     const task = await Task.findById(req.params.id)
       .populate('projectId', 'name color')
-      .populate('assigneeId', 'name email')
-      .populate('createdBy', 'name email');
+      .populate('assigneeId', 'name email avatar')
+      .populate('createdBy', 'name email avatar');
 
     if (!task) {
       return res.status(404).json({ success: false, message: 'Task not found' });
@@ -155,11 +201,34 @@ export async function updateTask(req, res, next) {
 
     delete data.projectId;
     const prevStatus = task.status;
+    const prevAssignee = task.assigneeId ? task.assigneeId.toString() : null;
+
+    if (data.labels !== undefined) {
+      data.labels = dedupeLabels(data.labels) || [];
+    }
+    if (data.subtasks !== undefined) {
+      data.subtasks = sanitizeSubtasks(data.subtasks) || [];
+    }
+
     Object.assign(task, data);
     if (data.dueDate !== undefined) {
       task.dueDate = data.dueDate ? new Date(data.dueDate) : null;
     }
     await task.save();
+
+    const nextAssignee = task.assigneeId ? task.assigneeId.toString() : null;
+    if (nextAssignee && nextAssignee !== prevAssignee) {
+      await createNotification({
+        recipientId: nextAssignee,
+        actorId: req.user._id,
+        workspaceId: task.workspaceId,
+        projectId: task.projectId,
+        taskId: task._id,
+        type: 'task_assigned',
+        message: `${req.user.name} assigned you to "${task.title}"`,
+        link: `/projects/${task.projectId}`,
+      });
+    }
 
     if (prevStatus !== 'done' && task.status === 'done') {
       await Activity.create({
@@ -169,9 +238,18 @@ export async function updateTask(req, res, next) {
         type: 'task_completed',
         message: `Task "${task.title}" completed`,
       });
+      await notifyMany([task.assigneeId, task.createdBy], {
+        actorId: req.user._id,
+        workspaceId: task.workspaceId,
+        projectId: task.projectId,
+        taskId: task._id,
+        type: 'task_completed',
+        message: `${req.user.name} completed "${task.title}"`,
+        link: `/projects/${task.projectId}`,
+      });
     }
 
-    const populated = await task.populate('assigneeId', 'name email');
+    const populated = await task.populate('assigneeId', 'name email avatar');
     res.json({ success: true, data: populated });
   } catch (err) {
     next(err);
@@ -213,6 +291,15 @@ export async function updateTaskStatus(req, res, next) {
         type: 'task_completed',
         message: `Task "${task.title}" completed`,
       });
+      await notifyMany([task.assigneeId, task.createdBy], {
+        actorId: req.user._id,
+        workspaceId: task.workspaceId,
+        projectId: task.projectId,
+        taskId: task._id,
+        type: 'task_completed',
+        message: `${req.user.name} completed "${task.title}"`,
+        link: `/projects/${task.projectId}`,
+      });
     }
 
     res.json({ success: true, data: task });
@@ -239,7 +326,11 @@ export async function deleteTask(req, res, next) {
       return res.status(403).json({ success: false, message: 'Only task creators, admins, or owners can delete tasks' });
     }
 
-    await Promise.all([task.deleteOne(), Comment.deleteMany({ taskId: task._id })]);
+    await Promise.all([
+      task.deleteOne(),
+      Comment.deleteMany({ taskId: task._id }),
+      Notification.deleteMany({ taskId: task._id }),
+    ]);
     res.json({ success: true, message: 'Task deleted' });
   } catch (err) {
     next(err);
@@ -276,7 +367,17 @@ export async function addComment(req, res, next) {
       message: `New comment on "${task.title}"`,
     });
 
-    const populated = await comment.populate('userId', 'name email');
+    await notifyMany([task.assigneeId, task.createdBy], {
+      actorId: req.user._id,
+      workspaceId: task.workspaceId,
+      projectId: task.projectId,
+      taskId: task._id,
+      type: 'comment_added',
+      message: `${req.user.name} commented on "${task.title}"`,
+      link: `/projects/${task.projectId}`,
+    });
+
+    const populated = await comment.populate('userId', 'name email avatar');
     res.status(201).json({ success: true, data: populated });
   } catch (err) {
     next(err);

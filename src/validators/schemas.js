@@ -68,6 +68,20 @@ export const taskSchema = z.object({
   status: z.enum(['todo', 'in-progress', 'review', 'done']).optional(),
   priority: z.enum(['low', 'medium', 'high']).optional(),
   dueDate: z.string().nullable().optional(),
+  labels: z
+    .array(z.string().trim().min(1).max(24))
+    .max(8)
+    .optional(),
+  subtasks: z
+    .array(
+      z.object({
+        _id: z.string().optional(),
+        title: z.string().trim().min(1).max(140),
+        completed: z.boolean().default(false),
+      })
+    )
+    .max(30)
+    .optional(),
   githubIssueNumber: z.number().int().positive().nullable().optional(),
   githubIssueUrl: z
     .string()

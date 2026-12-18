@@ -1,5 +1,13 @@
 import mongoose from 'mongoose';
 
+const subtaskSchema = new mongoose.Schema(
+  {
+    title: { type: String, required: true, trim: true, minlength: 1, maxlength: 140 },
+    completed: { type: Boolean, default: false },
+  },
+  { _id: true }
+);
+
 const taskSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true, minlength: 2, maxlength: 160 },
@@ -11,6 +19,16 @@ const taskSchema = new mongoose.Schema(
     priority: { type: String, enum: ['low', 'medium', 'high'], default: 'medium' },
     dueDate: { type: Date, default: null },
     order: { type: Number, default: 0 },
+    labels: {
+      type: [{ type: String, trim: true, maxlength: 24 }],
+      default: [],
+      validate: [(arr) => arr.length <= 8, 'A task can have at most 8 labels'],
+    },
+    subtasks: {
+      type: [subtaskSchema],
+      default: [],
+      validate: [(arr) => arr.length <= 30, 'A task can have at most 30 subtasks'],
+    },
     githubIssueNumber: { type: Number, default: null },
     githubIssueUrl: { type: String, default: '' },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
