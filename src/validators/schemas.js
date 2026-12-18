@@ -4,6 +4,8 @@ export const registerSchema = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.string().trim().email().max(120),
   password: z.string().min(8).max(100),
+  roleTitle: z.string().trim().min(2).max(80).optional(),
+  workspaceName: z.string().trim().min(2).max(80).optional(),
 });
 
 export const loginSchema = z.object({
@@ -25,6 +27,18 @@ export const workspaceSchema = z.object({
 export const addMemberSchema = z.object({
   email: z.string().trim().email().max(120),
   role: z.enum(['admin', 'member']).default('member'),
+});
+
+export const createMemberSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  email: z.string().trim().email().max(120),
+  password: z.string().min(8).max(100),
+  roleTitle: z.string().trim().min(2).max(80).optional(),
+  role: z.enum(['admin', 'member']).default('member'),
+});
+
+export const updateMemberRoleSchema = z.object({
+  role: z.enum(['admin', 'member']),
 });
 
 export const projectSchema = z.object({

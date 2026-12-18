@@ -165,6 +165,60 @@ describe('DevBoard API Integration & Security Tests', () => {
     expect(parseGitHubRepoInput('not-a-valid-url')).toBeNull();
   });
 
+  it('supports per-workspace member creation, role updates, and owner-only workspace delete', async () => {
+    // Regular member cannot create a new account in the workspace
+    const memberCreateFail = await request(app)
+      .post(`/api/workspaces/${workspaceId}/create-member`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({
+        name: 'Blocked User',
+        email: 'blocked@devboard.dev',
+        password: 'password123',
+        role: 'member',
+      });
+    expect(memberCreateFail.status).toBe(403);
+
+    // Owner creates a new user directly in this workspace with admin role
+    const createMemberRes = await request(app)
+      .post(`/api/workspaces/${workspaceId}/create-member`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Workspace Admin',
+        email: 'admin@devboard.dev',
+        password: 'password123',
+        roleTitle: 'Tech Lead',
+        role: 'admin',
+      });
+    expect(createMemberRes.status).toBe(201);
+    const createdMember = createMemberRes.body.data.members.find(
+      (m) => m.user.email === 'admin@devboard.dev'
+    );
+    expect(createdMember.role).toBe('admin');
+
+    // Owner updates that member's role to member in this workspace
+    const updateRoleRes = await request(app)
+      .patch(`/api/workspaces/${workspaceId}/members/${createdMember.user._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: 'member' });
+    expect(updateRoleRes.status).toBe(200);
+    const updatedMember = updateRoleRes.body.data.members.find(
+      (m) => m.user.email === 'admin@devboard.dev'
+    );
+    expect(updatedMember.role).toBe('member');
+
+    // Non-owner cannot delete workspace
+    const nonOwnerDelete = await request(app)
+      .delete(`/api/workspaces/${workspaceId}`)
+      .set('Authorization', `Bearer ${otherToken}`);
+    expect(nonOwnerDelete.status).toBe(404);
+
+    // Owner can delete workspace
+    const ownerDelete = await request(app)
+      .delete(`/api/workspaces/${workspaceId}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(ownerDelete.status).toBe(200);
+  });
+
   it('POST /api/auth/logout clears session cookie', async () => {
     const res = await request(app).post('/api/auth/logout');
     expect(res.status).toBe(200);

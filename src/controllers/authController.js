@@ -31,11 +31,12 @@ export async function register(req, res, next) {
       email: data.email,
       passwordHash,
       avatar: randomSeed,
+      ...(data.roleTitle ? { roleTitle: data.roleTitle } : {}),
     });
 
     // Create a default personal workspace for new users
     const workspace = await Workspace.create({
-      name: `${user.name.split(' ')[0]}'s Workspace`,
+      name: data.workspaceName || `${user.name.split(' ')[0]}'s Workspace`,
       description: 'Personal developer workspace',
       owner: user._id,
       members: [{ user: user._id, role: 'owner' }],

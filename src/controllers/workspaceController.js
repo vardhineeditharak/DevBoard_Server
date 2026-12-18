@@ -5,7 +5,23 @@ import { Task } from '../models/Task.js';
 import { Comment } from '../models/Comment.js';
 import { Activity } from '../models/Activity.js';
 import { GitHubRepository } from '../models/GitHubRepository.js';
-import { workspaceSchema, addMemberSchema } from '../validators/schemas.js';
+import {
+  workspaceSchema,
+  addMemberSchema,
+  createMemberSchema,
+  updateMemberRoleSchema,
+} from '../validators/schemas.js';
+
+function withMyRole(wsDoc, userId) {
+  const obj = typeof wsDoc.toObject === 'function' ? wsDoc.toObject() : wsDoc;
+  const self = (obj.members || []).find(
+    (m) => (m.user?._id || m.user)?.toString() === userId.toString()
+  );
+  return {
+    ...obj,
+    myRole: self?.role || 'member',
+  };
+}
 
 export async function createWorkspace(req, res, next) {
   try {
@@ -23,7 +39,8 @@ export async function createWorkspace(req, res, next) {
       message: `Created workspace: ${workspace.name}`,
     });
 
-    res.status(201).json({ success: true, data: workspace });
+    const populated = await workspace.populate('members.user', 'name email roleTitle avatar');
+    res.status(201).json({ success: true, data: withMyRole(populated, req.user._id) });
   } catch (err) {
     next(err);
   }
@@ -35,7 +52,10 @@ export async function getWorkspaces(req, res, next) {
       .populate('owner', 'name email avatar')
       .populate('members.user', 'name email roleTitle avatar')
       .sort('-createdAt');
-    res.json({ success: true, data: workspaces });
+    res.json({
+      success: true,
+      data: workspaces.map((w) => withMyRole(w, req.user._id)),
+    });
   } catch (err) {
     next(err);
   }
@@ -47,13 +67,13 @@ export async function getWorkspace(req, res, next) {
       _id: req.params.id,
       'members.user': req.user._id,
     })
-      .populate('owner', 'name email')
-      .populate('members.user', 'name email roleTitle');
+      .populate('owner', 'name email avatar')
+      .populate('members.user', 'name email roleTitle avatar');
 
     if (!workspace) {
       return res.status(404).json({ success: false, message: 'Workspace not found' });
     }
-    res.json({ success: true, data: workspace });
+    res.json({ success: true, data: withMyRole(workspace, req.user._id) });
   } catch (err) {
     next(err);
   }
@@ -83,7 +103,7 @@ export async function deleteWorkspace(req, res, next) {
       owner: req.user._id,
     });
     if (!workspace) {
-      return res.status(404).json({ success: false, message: 'Workspace not found or unauthorized' });
+      return res.status(404).json({ success: false, message: 'Workspace not found or only the owner can delete it' });
     }
 
     const tasks = await Task.find({ workspaceId: workspace._id }).select('_id');
@@ -128,7 +148,7 @@ export async function addMember(req, res, next) {
 
     const alreadyMember = workspace.members.some((m) => m.user.toString() === userToAdd._id.toString());
     if (alreadyMember) {
-      return res.status(409).json({ success: false, message: 'User is already a member' });
+      return res.status(409).json({ success: false, message: 'User is already a member of this workspace' });
     }
 
     workspace.members.push({ user: userToAdd._id, role });
@@ -138,11 +158,135 @@ export async function addMember(req, res, next) {
       workspaceId: workspace._id,
       userId: req.user._id,
       type: 'workspace_joined',
-      message: `${userToAdd.name} joined the ${workspace.name} workspace`,
+      message: `${userToAdd.name} joined ${workspace.name} as ${role}`,
     });
 
-    const populated = await workspace.populate('members.user', 'name email roleTitle');
-    res.json({ success: true, data: populated });
+    const populated = await workspace.populate('members.user', 'name email roleTitle avatar');
+    res.json({ success: true, data: withMyRole(populated, req.user._id) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createMember(req, res, next) {
+  try {
+    const data = createMemberSchema.parse(req.body);
+    const workspace = await Workspace.findOne({
+      _id: req.params.id,
+      'members.user': req.user._id,
+    });
+    if (!workspace) {
+      return res.status(404).json({ success: false, message: 'Workspace not found' });
+    }
+
+    const requesterMember = workspace.members.find(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!requesterMember || !['owner', 'admin'].includes(requesterMember.role)) {
+      return res.status(403).json({ success: false, message: 'Only workspace owners or admins can create accounts' });
+    }
+
+    const existing = await User.findOne({ email: data.email.toLowerCase() });
+    if (existing) {
+      return res.status(409).json({
+        success: false,
+        message: 'An account with that email already exists. Use Invite Existing User instead.',
+      });
+    }
+
+    const passwordHash = await User.hashPassword(data.password);
+    const randomSeed = `${data.email.split('@')[0]}-${Math.random().toString(36).slice(2, 8)}`;
+    const newUser = await User.create({
+      name: data.name,
+      email: data.email.toLowerCase(),
+      passwordHash,
+      avatar: randomSeed,
+      roleTitle: data.roleTitle || 'Developer',
+    });
+
+    workspace.members.push({ user: newUser._id, role: data.role });
+    await workspace.save();
+
+    await Activity.create({
+      workspaceId: workspace._id,
+      userId: req.user._id,
+      type: 'workspace_joined',
+      message: `Created account for ${newUser.name} (${data.role}) in ${workspace.name}`,
+    });
+
+    const populated = await workspace.populate('members.user', 'name email roleTitle avatar');
+    res.status(201).json({ success: true, data: withMyRole(populated, req.user._id) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateMemberRole(req, res, next) {
+  try {
+    const { role } = updateMemberRoleSchema.parse(req.body);
+    const workspace = await Workspace.findOne({
+      _id: req.params.id,
+      'members.user': req.user._id,
+    });
+    if (!workspace) {
+      return res.status(404).json({ success: false, message: 'Workspace not found' });
+    }
+
+    const requesterMember = workspace.members.find(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!requesterMember || !['owner', 'admin'].includes(requesterMember.role)) {
+      return res.status(403).json({ success: false, message: 'Only workspace owners or admins can update roles' });
+    }
+
+    const target = workspace.members.find(
+      (m) => m.user.toString() === req.params.memberId
+    );
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'Member not found in workspace' });
+    }
+    if (target.role === 'owner' || workspace.owner.toString() === req.params.memberId) {
+      return res.status(400).json({ success: false, message: 'Cannot change the workspace owner role' });
+    }
+
+    target.role = role;
+    await workspace.save();
+
+    const populated = await workspace.populate('members.user', 'name email roleTitle avatar');
+    res.json({ success: true, data: withMyRole(populated, req.user._id) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function removeMember(req, res, next) {
+  try {
+    const workspace = await Workspace.findOne({
+      _id: req.params.id,
+      'members.user': req.user._id,
+    });
+    if (!workspace) {
+      return res.status(404).json({ success: false, message: 'Workspace not found' });
+    }
+
+    const requesterMember = workspace.members.find(
+      (m) => m.user.toString() === req.user._id.toString()
+    );
+    if (!requesterMember || !['owner', 'admin'].includes(requesterMember.role)) {
+      return res.status(403).json({ success: false, message: 'Only workspace owners or admins can remove members' });
+    }
+
+    if (workspace.owner.toString() === req.params.memberId) {
+      return res.status(400).json({ success: false, message: 'Cannot remove the workspace owner' });
+    }
+
+    workspace.members = workspace.members.filter(
+      (m) => m.user.toString() !== req.params.memberId
+    );
+    await workspace.save();
+
+    const populated = await workspace.populate('members.user', 'name email roleTitle avatar');
+    res.json({ success: true, data: withMyRole(populated, req.user._id) });
   } catch (err) {
     next(err);
   }
