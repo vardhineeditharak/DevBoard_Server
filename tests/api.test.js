@@ -145,6 +145,117 @@ describe('DevBoard API Integration & Security Tests', () => {
     expect(res.body.data.stats.totalProjects).toBe(1);
     expect(res.body.data.stats.completedTasks).toBe(1);
     expect(res.body.data.chartData.length).toBe(10);
+    expect(res.body.data.statusBreakdown.done).toBe(1);
+    expect(res.body.data.priorityBreakdown.high.total).toBe(1);
+    expect(Array.isArray(res.body.data.memberWorkload)).toBe(true);
+    expect(res.body.data.subtaskStats).toEqual({ total: 0, completed: 0 });
+  });
+
+  it('supports task labels, subtasks, notifications, and cross-user notification isolation', async () => {
+    const unauthNotif = await request(app).get('/api/notifications');
+    expect(unauthNotif.status).toBe(401);
+
+    const otherMe = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${otherToken}`);
+    const otherUserId = otherMe.body.user.id;
+
+    // Reject too many labels
+    const badLabels = await request(app)
+      .post('/api/tasks')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        title: 'Invalid label task',
+        projectId,
+        labels: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'],
+      });
+    expect(badLabels.status).toBe(400);
+
+    // Create task with labels (deduped + lowercased), subtasks, and assignee
+    const labeledRes = await request(app)
+      .post('/api/tasks')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        title: 'Build notification center',
+        projectId,
+        priority: 'high',
+        assigneeId: otherUserId,
+        labels: ['Feature', 'UI', 'feature'],
+        subtasks: [
+          { title: 'Create model', completed: true },
+          { title: 'Wire bell UI', completed: false },
+        ],
+      });
+    expect(labeledRes.status).toBe(201);
+    expect(labeledRes.body.data.labels).toEqual(['feature', 'ui']);
+    expect(labeledRes.body.data.subtasks.length).toBe(2);
+
+    // Assigned user received notification
+    const otherNotifs = await request(app)
+      .get('/api/notifications')
+      .set('Authorization', `Bearer ${otherToken}`);
+    expect(otherNotifs.status).toBe(200);
+    expect(otherNotifs.body.data.unreadCount).toBeGreaterThanOrEqual(1);
+    const assignedNotif = otherNotifs.body.data.items.find((n) => n.type === 'task_assigned');
+    expect(assignedNotif).toBeTruthy();
+
+    // Cross-user isolation: token user cannot read/delete other user's notification
+    const crossRead = await request(app)
+      .patch(`/api/notifications/${assignedNotif._id}/read`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(crossRead.status).toBe(404);
+
+    const crossDelete = await request(app)
+      .delete(`/api/notifications/${assignedNotif._id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(crossDelete.status).toBe(404);
+
+    // Add comment from owner -> notifies assignee
+    const commentRes = await request(app)
+      .post(`/api/tasks/${labeledRes.body.data._id}/comments`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ content: 'Looks good to start!' });
+    expect(commentRes.status).toBe(201);
+
+    // Update subtasks completion
+    const patchRes = await request(app)
+      .patch(`/api/tasks/${labeledRes.body.data._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        subtasks: [
+          { title: 'Create model', completed: true },
+          { title: 'Wire bell UI', completed: true },
+        ],
+      });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.subtasks.every((s) => s.completed)).toBe(true);
+
+    // Analytics reflects labels, subtasks, and workload
+    const statsRes = await request(app)
+      .get(`/api/dashboard/stats?workspaceId=${workspaceId}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(statsRes.status).toBe(200);
+    expect(statsRes.body.data.subtaskStats).toEqual({ total: 2, completed: 2 });
+    expect(statsRes.body.data.labelCounts.some((l) => l.label === 'feature')).toBe(true);
+    expect(statsRes.body.data.memberWorkload.some((m) => m.userId === otherUserId)).toBe(true);
+
+    // Assignee marks single read, then all read, then deletes
+    const markOne = await request(app)
+      .patch(`/api/notifications/${assignedNotif._id}/read`)
+      .set('Authorization', `Bearer ${otherToken}`);
+    expect(markOne.status).toBe(200);
+    expect(markOne.body.data.read).toBe(true);
+
+    const markAll = await request(app)
+      .patch('/api/notifications/read-all')
+      .set('Authorization', `Bearer ${otherToken}`);
+    expect(markAll.status).toBe(200);
+    expect(markAll.body.data.unreadCount).toBe(0);
+
+    const delRes = await request(app)
+      .delete(`/api/notifications/${assignedNotif._id}`)
+      .set('Authorization', `Bearer ${otherToken}`);
+    expect(delRes.status).toBe(200);
   });
 
   it('POST /api/auth/demo creates/logs in demo user and sets HttpOnly cookie', async () => {
