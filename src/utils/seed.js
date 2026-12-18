@@ -7,11 +7,12 @@ import { Project } from '../models/Project.js';
 import { Task } from '../models/Task.js';
 import { Comment } from '../models/Comment.js';
 import { Activity } from '../models/Activity.js';
+import { Notification } from '../models/Notification.js';
 import { GitHubRepository } from '../models/GitHubRepository.js';
 import { fetchRepoMetadata } from '../integrations/github/githubService.js';
 
-function daysAgo(days) {
-  return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+function daysAgo(days, hoursOffset = 0) {
+  return new Date(Date.now() - (days * 24 + hoursOffset) * 60 * 60 * 1000);
 }
 
 function daysFromNow(days) {
@@ -38,6 +39,7 @@ async function seed() {
   console.log('Wiping entire DevBoard database...');
 
   await Promise.all([
+    Notification.deleteMany({}),
     Comment.deleteMany({}),
     Task.deleteMany({}),
     GitHubRepository.deleteMany({}),
@@ -47,10 +49,10 @@ async function seed() {
     User.deleteMany({}),
   ]);
 
-  console.log('Seeding software company demo data...');
+  console.log('Seeding expanded software company demo data...');
 
   const passwordHash = await User.hashPassword('password123');
-  const [john, sarah, alex, priya] = await User.create([
+  const [john, sarah, alex, priya, marcus, elena] = await User.create([
     {
       name: 'John Doe',
       email: 'john@devboard.dev',
@@ -79,18 +81,34 @@ async function seed() {
       avatar: 'priya-devops-lead',
       roleTitle: 'DevOps & Release Lead',
     },
+    {
+      name: 'Marcus Webb',
+      email: 'marcus@devboard.dev',
+      passwordHash,
+      avatar: 'marcus-qa-lead',
+      roleTitle: 'QA & Automation Engineer',
+    },
+    {
+      name: 'Elena Park',
+      email: 'elena@devboard.dev',
+      passwordHash,
+      avatar: 'elena-product-design',
+      roleTitle: 'Staff Product Designer',
+    },
   ]);
 
-  const [platformWs, toolingWs] = await Workspace.create([
+  const [platformWs, toolingWs, cloudWs] = await Workspace.create([
     {
       name: 'Northstar Platform',
-      description: 'Core web platform, design system, and data layer',
+      description: 'Core web platform, design system, API gateway, and data layer',
       owner: john._id,
       members: [
         { user: john._id, role: 'owner' },
         { user: sarah._id, role: 'admin' },
         { user: alex._id, role: 'maintainer' },
         { user: priya._id, role: 'developer' },
+        { user: elena._id, role: 'developer' },
+        { user: marcus._id, role: 'developer' },
       ],
     },
     {
@@ -101,13 +119,35 @@ async function seed() {
         { user: john._id, role: 'owner' },
         { user: priya._id, role: 'admin' },
         { user: sarah._id, role: 'developer' },
+        { user: marcus._id, role: 'maintainer' },
         { user: alex._id, role: 'viewer' },
+      ],
+    },
+    {
+      name: 'Cloud & Reliability',
+      description: 'Automated testing harness, docs portal, and release quality',
+      owner: john._id,
+      members: [
+        { user: john._id, role: 'owner' },
+        { user: marcus._id, role: 'admin' },
+        { user: priya._id, role: 'maintainer' },
+        { user: elena._id, role: 'developer' },
+        { user: alex._id, role: 'developer' },
       ],
     },
   ]);
 
-  // Fetch live metadata from GitHub for public repos that have active issues & PRs
-  const [nextMeta, tailwindMeta, prismaMeta, viteMeta, queryMeta] = await Promise.all([
+  // Fetch live metadata from GitHub for 8 public repos with active issues & PRs
+  const [
+    nextMeta,
+    tailwindMeta,
+    prismaMeta,
+    fastifyMeta,
+    viteMeta,
+    queryMeta,
+    vitestMeta,
+    storybookMeta,
+  ] = await Promise.all([
     safeRepoMeta('vercel', 'next.js', {
       description: 'The React Framework for the Web',
       stars: 130000,
@@ -132,6 +172,14 @@ async function seed() {
       language: 'TypeScript',
       defaultBranch: 'main',
     }),
+    safeRepoMeta('fastify', 'fastify', {
+      description: 'Fast and low overhead web framework, for Node.js',
+      stars: 33500,
+      forks: 2300,
+      openIssuesCount: 210,
+      language: 'JavaScript',
+      defaultBranch: 'main',
+    }),
     safeRepoMeta('vitejs', 'vite', {
       description: 'Next generation frontend tooling. It is fast!',
       stars: 72000,
@@ -148,9 +196,34 @@ async function seed() {
       language: 'TypeScript',
       defaultBranch: 'main',
     }),
+    safeRepoMeta('vitest-dev', 'vitest', {
+      description: 'Next generation testing framework powered by Vite.',
+      stars: 14000,
+      forks: 1300,
+      openIssuesCount: 410,
+      language: 'TypeScript',
+      defaultBranch: 'main',
+    }),
+    safeRepoMeta('storybookjs', 'storybook', {
+      description: 'Storybook is the industry standard workshop for building, documenting, and testing UI components.',
+      stars: 85500,
+      forks: 9400,
+      openIssuesCount: 1900,
+      language: 'TypeScript',
+      defaultBranch: 'next',
+    }),
   ]);
 
-  const [nextProj, tailwindProj, prismaProj, viteProj, queryProj] = await Project.create([
+  const [
+    nextProj,
+    tailwindProj,
+    prismaProj,
+    fastifyProj,
+    viteProj,
+    queryProj,
+    vitestProj,
+    storybookProj,
+  ] = await Project.create([
     {
       name: 'Next.js Web App',
       description: nextMeta.description,
@@ -167,7 +240,7 @@ async function seed() {
       status: 'active',
       repoFullName: tailwindMeta.fullName,
       color: '#0EA5E9',
-      createdBy: sarah._id,
+      createdBy: elena._id,
     },
     {
       name: 'Prisma Data Layer',
@@ -176,6 +249,15 @@ async function seed() {
       status: 'planning',
       repoFullName: prismaMeta.fullName,
       color: '#10B981',
+      createdBy: alex._id,
+    },
+    {
+      name: 'Edge API Gateway',
+      description: fastifyMeta.description,
+      workspaceId: platformWs._id,
+      status: 'active',
+      repoFullName: fastifyMeta.fullName,
+      color: '#F97316',
       createdBy: alex._id,
     },
     {
@@ -196,18 +278,39 @@ async function seed() {
       color: '#F59E0B',
       createdBy: sarah._id,
     },
+    {
+      name: 'Automated Test Suite',
+      description: vitestMeta.description,
+      workspaceId: cloudWs._id,
+      status: 'active',
+      repoFullName: vitestMeta.fullName,
+      color: '#22C55E',
+      createdBy: marcus._id,
+    },
+    {
+      name: 'Component Docs Portal',
+      description: storybookMeta.description,
+      workspaceId: cloudWs._id,
+      status: 'completed',
+      repoFullName: storybookMeta.fullName,
+      color: '#A855F7',
+      createdBy: elena._id,
+    },
   ]);
 
   await GitHubRepository.create([
-    { ...nextMeta, projectId: nextProj._id, workspaceId: platformWs._id, syncedAt: daysAgo(0) },
-    { ...tailwindMeta, projectId: tailwindProj._id, workspaceId: platformWs._id, syncedAt: daysAgo(0) },
+    { ...nextMeta, projectId: nextProj._id, workspaceId: platformWs._id, syncedAt: daysAgo(0, 1) },
+    { ...tailwindMeta, projectId: tailwindProj._id, workspaceId: platformWs._id, syncedAt: daysAgo(0, 3) },
     { ...prismaMeta, projectId: prismaProj._id, workspaceId: platformWs._id, syncedAt: daysAgo(1) },
-    { ...viteMeta, projectId: viteProj._id, workspaceId: toolingWs._id, syncedAt: daysAgo(0) },
+    { ...fastifyMeta, projectId: fastifyProj._id, workspaceId: platformWs._id, syncedAt: daysAgo(0, 5) },
+    { ...viteMeta, projectId: viteProj._id, workspaceId: toolingWs._id, syncedAt: daysAgo(0, 2) },
     { ...queryMeta, projectId: queryProj._id, workspaceId: toolingWs._id, syncedAt: daysAgo(1) },
+    { ...vitestMeta, projectId: vitestProj._id, workspaceId: cloudWs._id, syncedAt: daysAgo(0, 4) },
+    { ...storybookMeta, projectId: storybookProj._id, workspaceId: cloudWs._id, syncedAt: daysAgo(2) },
   ]);
 
   const tasksPayload = [
-    // Next.js Web App: 4 done, 1 review, 1 in-progress => 67%
+    // Next.js Web App (6 tasks: 4 done, 1 review, 1 in-progress => 67%)
     {
       title: 'Migrate App Router middleware to edge runtime',
       description: 'Verify latency reduction and cookie forwarding across edge regions.',
@@ -216,8 +319,14 @@ async function seed() {
       assigneeId: sarah._id,
       status: 'done',
       priority: 'high',
-      createdAt: daysAgo(12),
-      updatedAt: daysAgo(5),
+      labels: ['perf', 'api'],
+      subtasks: [
+        { title: 'Audit Node-only imports', completed: true },
+        { title: 'Benchmark cold-start latency', completed: true },
+        { title: 'Roll out to staging cluster', completed: true },
+      ],
+      createdAt: daysAgo(24),
+      updatedAt: daysAgo(14),
       createdBy: john._id,
     },
     {
@@ -225,11 +334,16 @@ async function seed() {
       description: 'Allow CDN asset hostnames in next.config.ts.',
       projectId: nextProj._id,
       workspaceId: platformWs._id,
-      assigneeId: sarah._id,
+      assigneeId: elena._id,
       status: 'done',
       priority: 'medium',
-      createdAt: daysAgo(10),
-      updatedAt: daysAgo(4),
+      labels: ['ui', 'perf'],
+      subtasks: [
+        { title: 'Allowlist CDN origins', completed: true },
+        { title: 'Verify WebP fallback', completed: true },
+      ],
+      createdAt: daysAgo(19),
+      updatedAt: daysAgo(9),
       createdBy: sarah._id,
     },
     {
@@ -240,8 +354,13 @@ async function seed() {
       assigneeId: alex._id,
       status: 'done',
       priority: 'medium',
-      createdAt: daysAgo(8),
-      updatedAt: daysAgo(2),
+      labels: ['bug', 'ui'],
+      subtasks: [
+        { title: 'Reproduce mismatch in production build', completed: true },
+        { title: 'Wrap relative timestamps in client hook', completed: true },
+      ],
+      createdAt: daysAgo(12),
+      updatedAt: daysAgo(4),
       createdBy: john._id,
     },
     {
@@ -252,7 +371,13 @@ async function seed() {
       assigneeId: priya._id,
       status: 'done',
       priority: 'high',
-      createdAt: daysAgo(6),
+      labels: ['security'],
+      subtasks: [
+        { title: 'Draft report-only policy', completed: true },
+        { title: 'Inspect blocked violations', completed: true },
+        { title: 'Enable enforcing header', completed: true },
+      ],
+      createdAt: daysAgo(8),
       updatedAt: daysAgo(1),
       createdBy: priya._id,
     },
@@ -265,8 +390,14 @@ async function seed() {
       status: 'review',
       priority: 'medium',
       dueDate: daysFromNow(1),
-      createdAt: daysAgo(4),
-      updatedAt: daysAgo(0),
+      labels: ['perf', 'feature'],
+      subtasks: [
+        { title: 'Disable prefetch on offscreen columns', completed: true },
+        { title: 'Measure network bytes saved', completed: true },
+        { title: 'Approve PR review', completed: false },
+      ],
+      createdAt: daysAgo(5),
+      updatedAt: daysAgo(0, 6),
       createdBy: sarah._id,
     },
     {
@@ -277,24 +408,35 @@ async function seed() {
       assigneeId: john._id,
       status: 'in-progress',
       priority: 'high',
-      dueDate: daysFromNow(2),
-      createdAt: daysAgo(2),
-      updatedAt: daysAgo(0),
+      dueDate: daysAgo(1), // overdue for Analytics demo
+      labels: ['bug', 'ui'],
+      subtasks: [
+        { title: 'Capture trace on slow 3G', completed: true },
+        { title: 'Add delayed fallback timer', completed: false },
+        { title: 'Verify with QA checklist', completed: false },
+      ],
+      createdAt: daysAgo(4),
+      updatedAt: daysAgo(0, 2),
       createdBy: john._id,
     },
 
-    // Tailwind Design System: 2 done, 1 review, 1 in-progress, 1 todo => 40%
+    // Tailwind Design System (6 tasks: 3 done, 1 review, 1 in-progress, 1 todo => 50%)
     {
       title: 'Standardize graphite-cobalt surface tokens',
       description: 'Define #0A0A0C canvas and #121216 panel variables.',
       projectId: tailwindProj._id,
       workspaceId: platformWs._id,
-      assigneeId: sarah._id,
+      assigneeId: elena._id,
       status: 'done',
       priority: 'high',
-      createdAt: daysAgo(9),
-      updatedAt: daysAgo(3),
-      createdBy: sarah._id,
+      labels: ['ui', 'docs'],
+      subtasks: [
+        { title: 'Map base, surface, border tokens', completed: true },
+        { title: 'Publish CSS custom properties', completed: true },
+      ],
+      createdAt: daysAgo(21),
+      updatedAt: daysAgo(11),
+      createdBy: elena._id,
     },
     {
       title: 'Add focus-visible ring rules for keyboard nav',
@@ -304,9 +446,31 @@ async function seed() {
       assigneeId: sarah._id,
       status: 'done',
       priority: 'medium',
-      createdAt: daysAgo(7),
-      updatedAt: daysAgo(2),
+      labels: ['ui', 'security'],
+      subtasks: [
+        { title: 'Audit buttons and modal inputs', completed: true },
+        { title: 'Verify tab order on board view', completed: true },
+      ],
+      createdAt: daysAgo(14),
+      updatedAt: daysAgo(5),
       createdBy: john._id,
+    },
+    {
+      title: 'Ship accessible command palette tokens',
+      description: 'Normalize backdrop opacity, selection state, and keycap styles.',
+      projectId: tailwindProj._id,
+      workspaceId: platformWs._id,
+      assigneeId: elena._id,
+      status: 'done',
+      priority: 'low',
+      labels: ['ui', 'feature'],
+      subtasks: [
+        { title: 'Update kbd badge spacing', completed: true },
+        { title: 'Check mobile viewport fit', completed: true },
+      ],
+      createdAt: daysAgo(9),
+      updatedAt: daysAgo(2),
+      createdBy: elena._id,
     },
     {
       title: 'Refine responsive breakpoints on KPI grid',
@@ -317,21 +481,32 @@ async function seed() {
       status: 'review',
       priority: 'medium',
       dueDate: daysFromNow(2),
-      createdAt: daysAgo(4),
+      labels: ['ui'],
+      subtasks: [
+        { title: 'Test 375px mobile layout', completed: true },
+        { title: 'Test 768px tablet layout', completed: true },
+        { title: 'Sign off with design', completed: false },
+      ],
+      createdAt: daysAgo(5),
       updatedAt: daysAgo(1),
-      createdBy: sarah._id,
+      createdBy: elena._id,
     },
     {
       title: 'Implement Windows dark-mode select styling',
       description: 'Set explicit background-color and color on native option tags.',
       projectId: tailwindProj._id,
       workspaceId: platformWs._id,
-      assigneeId: sarah._id,
+      assigneeId: marcus._id,
       status: 'in-progress',
       priority: 'low',
       dueDate: daysFromNow(4),
+      labels: ['bug', 'ui'],
+      subtasks: [
+        { title: 'Verify Edge and Chrome on Windows 11', completed: false },
+        { title: 'Confirm contrast ratio >= 4.5:1', completed: false },
+      ],
       createdAt: daysAgo(3),
-      updatedAt: daysAgo(0),
+      updatedAt: daysAgo(0, 4),
       createdBy: sarah._id,
     },
     {
@@ -342,24 +517,51 @@ async function seed() {
       assigneeId: john._id,
       status: 'todo',
       priority: 'low',
-      dueDate: daysFromNow(6),
-      createdAt: daysAgo(1),
-      updatedAt: daysAgo(1),
+      dueDate: daysFromNow(7),
+      labels: ['docs'],
+      subtasks: [
+        { title: 'Add button size table', completed: false },
+        { title: 'Add modal padding rules', completed: false },
+      ],
+      createdAt: daysAgo(2),
+      updatedAt: daysAgo(2),
       createdBy: john._id,
     },
 
-    // Prisma Data Layer: 1 done, 1 in-progress, 2 todo => 25%
+    // Prisma Data Layer (7 tasks: 2 done, 1 review, 2 in-progress, 2 todo => 29%)
     {
       title: 'Benchmark connection pool limits under load',
-      description: 'Test pgbouncer / Atlas connection pooling with 50 concurrent workers.',
+      description: 'Test Atlas connection pooling with 50 concurrent workers.',
       projectId: prismaProj._id,
       workspaceId: platformWs._id,
       assigneeId: alex._id,
       status: 'done',
       priority: 'high',
-      createdAt: daysAgo(11),
-      updatedAt: daysAgo(4),
+      labels: ['perf', 'infra'],
+      subtasks: [
+        { title: 'Run k6 read-heavy load test', completed: true },
+        { title: 'Tune maxPoolSize to 20', completed: true },
+      ],
+      createdAt: daysAgo(26),
+      updatedAt: daysAgo(15),
       createdBy: alex._id,
+    },
+    {
+      title: 'Add cascade cleanup for deleted tasks',
+      description: 'Remove orphaned comments and notifications when a task is deleted.',
+      projectId: prismaProj._id,
+      workspaceId: platformWs._id,
+      assigneeId: alex._id,
+      status: 'done',
+      priority: 'high',
+      labels: ['bug', 'api'],
+      subtasks: [
+        { title: 'Delete comments by taskId', completed: true },
+        { title: 'Delete notifications by taskId', completed: true },
+      ],
+      createdAt: daysAgo(11),
+      updatedAt: daysAgo(3),
+      createdBy: john._id,
     },
     {
       title: 'Add compound indexes for workspace queries',
@@ -370,9 +572,51 @@ async function seed() {
       status: 'in-progress',
       priority: 'high',
       dueDate: daysFromNow(1),
-      createdAt: daysAgo(5),
-      updatedAt: daysAgo(0),
+      labels: ['perf', 'api'],
+      subtasks: [
+        { title: 'Add index on notifications recipientId + read', completed: true },
+        { title: 'Inspect Mongo explain() execution stats', completed: true },
+        { title: 'Document index strategy in README', completed: false },
+      ],
+      createdAt: daysAgo(6),
+      updatedAt: daysAgo(0, 3),
       createdBy: john._id,
+    },
+    {
+      title: 'Add task label and subtask schema validators',
+      description: 'Enforce strict Zod array caps and length bounds.',
+      projectId: prismaProj._id,
+      workspaceId: platformWs._id,
+      assigneeId: marcus._id,
+      status: 'review',
+      priority: 'medium',
+      dueDate: daysFromNow(2),
+      labels: ['security', 'testing'],
+      subtasks: [
+        { title: 'Test max 8 labels rejection', completed: true },
+        { title: 'Test max 30 subtasks bound', completed: false },
+      ],
+      createdAt: daysAgo(4),
+      updatedAt: daysAgo(0, 8),
+      createdBy: alex._id,
+    },
+    {
+      title: 'Backfill legacy workspace roles enum',
+      description: 'Ensure older member entries map cleanly to developer role.',
+      projectId: prismaProj._id,
+      workspaceId: platformWs._id,
+      assigneeId: priya._id,
+      status: 'in-progress',
+      priority: 'medium',
+      dueDate: daysAgo(2), // overdue for Analytics demo
+      labels: ['infra', 'bug'],
+      subtasks: [
+        { title: 'Dry-run migration script', completed: true },
+        { title: 'Verify role counts after run', completed: false },
+      ],
+      createdAt: daysAgo(7),
+      updatedAt: daysAgo(1),
+      createdBy: priya._id,
     },
     {
       title: 'Automate migration dry-run check in CI',
@@ -383,8 +627,13 @@ async function seed() {
       status: 'todo',
       priority: 'medium',
       dueDate: daysFromNow(5),
-      createdAt: daysAgo(2),
-      updatedAt: daysAgo(2),
+      labels: ['infra', 'testing'],
+      subtasks: [
+        { title: 'Create GitHub Actions workflow', completed: false },
+        { title: 'Post diff comment on PR', completed: false },
+      ],
+      createdAt: daysAgo(3),
+      updatedAt: daysAgo(3),
       createdBy: priya._id,
     },
     {
@@ -395,13 +644,106 @@ async function seed() {
       assigneeId: alex._id,
       status: 'todo',
       priority: 'low',
-      dueDate: daysFromNow(8),
+      dueDate: daysFromNow(9),
+      labels: ['security', 'feature'],
+      subtasks: [
+        { title: 'Design audit collection schema', completed: false },
+      ],
       createdAt: daysAgo(1),
       updatedAt: daysAgo(1),
       createdBy: alex._id,
     },
 
-    // Vite Build Pipeline (Developer Tooling): 4 done, 1 review => 80%
+    // Edge API Gateway (5 tasks: 3 done, 1 in-progress, 1 todo => 60%)
+    {
+      title: 'Add rate limiting on auth and demo routes',
+      description: 'Prevent credential stuffing and abuse bursts via IP windows.',
+      projectId: fastifyProj._id,
+      workspaceId: platformWs._id,
+      assigneeId: alex._id,
+      status: 'done',
+      priority: 'high',
+      labels: ['security', 'api'],
+      subtasks: [
+        { title: 'Configure auth window limits', completed: true },
+        { title: 'Verify trust proxy header on Render', completed: true },
+      ],
+      createdAt: daysAgo(20),
+      updatedAt: daysAgo(10),
+      createdBy: alex._id,
+    },
+    {
+      title: 'Harden GitHub URL parameter encoding',
+      description: 'Encode owner and repo segments with strict allowlist regex.',
+      projectId: fastifyProj._id,
+      workspaceId: platformWs._id,
+      assigneeId: john._id,
+      status: 'done',
+      priority: 'high',
+      labels: ['security', 'api'],
+      subtasks: [
+        { title: 'Add parseGitHubRepoInput unit tests', completed: true },
+        { title: 'Reject malformed hostnames', completed: true },
+      ],
+      createdAt: daysAgo(15),
+      updatedAt: daysAgo(6),
+      createdBy: john._id,
+    },
+    {
+      title: 'Add structured JSON request logging',
+      description: 'Exclude cookies, tokens, and Authorization headers from logs.',
+      projectId: fastifyProj._id,
+      workspaceId: platformWs._id,
+      assigneeId: priya._id,
+      status: 'done',
+      priority: 'medium',
+      labels: ['infra', 'security'],
+      subtasks: [
+        { title: 'Redact sensitive headers', completed: true },
+        { title: 'Include request latency field', completed: true },
+      ],
+      createdAt: daysAgo(9),
+      updatedAt: daysAgo(3),
+      createdBy: priya._id,
+    },
+    {
+      title: 'Expose health readiness check with DB ping',
+      description: 'Distinguish liveness vs MongoDB connection readiness.',
+      projectId: fastifyProj._id,
+      workspaceId: platformWs._id,
+      assigneeId: priya._id,
+      status: 'in-progress',
+      priority: 'medium',
+      dueDate: daysFromNow(3),
+      labels: ['infra', 'api'],
+      subtasks: [
+        { title: 'Return 503 when disconnected', completed: true },
+        { title: 'Point Render health check URL', completed: false },
+      ],
+      createdAt: daysAgo(4),
+      updatedAt: daysAgo(0, 7),
+      createdBy: john._id,
+    },
+    {
+      title: 'Add webhook signature verification endpoint',
+      description: 'Verify X-Hub-Signature-256 using crypto.timingSafeEqual.',
+      projectId: fastifyProj._id,
+      workspaceId: platformWs._id,
+      assigneeId: alex._id,
+      status: 'todo',
+      priority: 'high',
+      dueDate: daysFromNow(6),
+      labels: ['security', 'feature', 'api'],
+      subtasks: [
+        { title: 'Preserve raw body buffer', completed: false },
+        { title: 'Add replay protection timestamp check', completed: false },
+      ],
+      createdAt: daysAgo(2),
+      updatedAt: daysAgo(2),
+      createdBy: alex._id,
+    },
+
+    // Vite Build Pipeline (Developer Tooling - 6 tasks: 5 done, 1 review => 83%)
     {
       title: 'Upgrade Vite to v8 with Rolldown bundler',
       description: 'Verify production chunk sizes and build speed improvements.',
@@ -410,8 +752,13 @@ async function seed() {
       assigneeId: priya._id,
       status: 'done',
       priority: 'high',
-      createdAt: daysAgo(14),
-      updatedAt: daysAgo(6),
+      labels: ['perf', 'infra'],
+      subtasks: [
+        { title: 'Bump vite and react plugin', completed: true },
+        { title: 'Compare build duration', completed: true },
+      ],
+      createdAt: daysAgo(22),
+      updatedAt: daysAgo(13),
       createdBy: priya._id,
     },
     {
@@ -422,8 +769,12 @@ async function seed() {
       assigneeId: sarah._id,
       status: 'done',
       priority: 'medium',
-      createdAt: daysAgo(10),
-      updatedAt: daysAgo(5),
+      labels: ['docs', 'infra'],
+      subtasks: [
+        { title: 'Verify strict mode passes', completed: true },
+      ],
+      createdAt: daysAgo(16),
+      updatedAt: daysAgo(8),
       createdBy: sarah._id,
     },
     {
@@ -434,8 +785,12 @@ async function seed() {
       assigneeId: priya._id,
       status: 'done',
       priority: 'low',
-      createdAt: daysAgo(7),
-      updatedAt: daysAgo(3),
+      labels: ['perf', 'testing'],
+      subtasks: [
+        { title: 'Report gzip diff on PR', completed: true },
+      ],
+      createdAt: daysAgo(11),
+      updatedAt: daysAgo(5),
       createdBy: priya._id,
     },
     {
@@ -446,25 +801,52 @@ async function seed() {
       assigneeId: john._id,
       status: 'done',
       priority: 'high',
-      createdAt: daysAgo(5),
-      updatedAt: daysAgo(1),
+      labels: ['security'],
+      subtasks: [
+        { title: 'Throw error on invalid prod origin', completed: true },
+        { title: 'Verify localhost allowed in dev', completed: true },
+      ],
+      createdAt: daysAgo(7),
+      updatedAt: daysAgo(2),
       createdBy: john._id,
     },
     {
-      title: 'Split Recharts vendor chunk for faster TTI',
-      description: 'Lazy-load Analytics charts route.',
+      title: 'Split route chunks with React.lazy + Suspense',
+      description: 'Reduce initial JS bundle from 1.0 MB below 450 kB.',
       projectId: viteProj._id,
       workspaceId: toolingWs._id,
       assigneeId: sarah._id,
-      status: 'review',
-      priority: 'medium',
-      dueDate: daysFromNow(3),
-      createdAt: daysAgo(2),
-      updatedAt: daysAgo(0),
+      status: 'done',
+      priority: 'high',
+      labels: ['perf', 'feature'],
+      subtasks: [
+        { title: 'Lazy-load all 10 page routes', completed: true },
+        { title: 'Eliminate >500 kB Vite warning', completed: true },
+      ],
+      createdAt: daysAgo(4),
+      updatedAt: daysAgo(0, 5),
       createdBy: sarah._id,
     },
+    {
+      title: 'Add source-map upload step for release builds',
+      description: 'Keep production maps private while enabling error stack decoding.',
+      projectId: viteProj._id,
+      workspaceId: toolingWs._id,
+      assigneeId: marcus._id,
+      status: 'review',
+      priority: 'low',
+      dueDate: daysFromNow(3),
+      labels: ['infra', 'docs'],
+      subtasks: [
+        { title: 'Verify .map files excluded from public dist', completed: true },
+        { title: 'Test upload token scope', completed: false },
+      ],
+      createdAt: daysAgo(3),
+      updatedAt: daysAgo(0, 9),
+      createdBy: priya._id,
+    },
 
-    // TanStack Data Sync (Developer Tooling): 2 done, 1 in-progress, 1 todo => 50%
+    // TanStack Data Sync (Developer Tooling - 6 tasks: 3 done, 1 review, 1 in-progress, 1 todo => 50%)
     {
       title: 'Configure global QueryClient retry & staleTime',
       description: 'Disable noisy window focus refetches for dashboard stability.',
@@ -473,8 +855,12 @@ async function seed() {
       assigneeId: sarah._id,
       status: 'done',
       priority: 'medium',
-      createdAt: daysAgo(9),
-      updatedAt: daysAgo(3),
+      labels: ['perf'],
+      subtasks: [
+        { title: 'Set retry: 1 default', completed: true },
+      ],
+      createdAt: daysAgo(18),
+      updatedAt: daysAgo(9),
       createdBy: sarah._id,
     },
     {
@@ -485,8 +871,13 @@ async function seed() {
       assigneeId: john._id,
       status: 'done',
       priority: 'high',
-      createdAt: daysAgo(6),
-      updatedAt: daysAgo(1),
+      labels: ['bug', 'security'],
+      subtasks: [
+        { title: 'Invalidate workspaces and dashboard-stats', completed: true },
+        { title: 'Confirm viewer sees read-only controls', completed: true },
+      ],
+      createdAt: daysAgo(10),
+      updatedAt: daysAgo(4),
       createdBy: john._id,
     },
     {
@@ -495,11 +886,51 @@ async function seed() {
       projectId: queryProj._id,
       workspaceId: toolingWs._id,
       assigneeId: sarah._id,
-      status: 'in-progress',
+      status: 'done',
       priority: 'high',
-      dueDate: daysFromNow(2),
+      labels: ['feature', 'ui', 'perf'],
+      subtasks: [
+        { title: 'Snapshot previous project cache', completed: true },
+        { title: 'Roll back on API error', completed: true },
+      ],
+      createdAt: daysAgo(5),
+      updatedAt: daysAgo(0, 4),
+      createdBy: sarah._id,
+    },
+    {
+      title: 'Add background polling for notification bell',
+      description: 'Refetch unread counts every 30s and on window focus.',
+      projectId: queryProj._id,
+      workspaceId: toolingWs._id,
+      assigneeId: priya._id,
+      status: 'review',
+      priority: 'medium',
+      dueDate: daysFromNow(1),
+      labels: ['feature', 'api'],
+      subtasks: [
+        { title: 'Wire optimistic mark-read mutation', completed: true },
+        { title: 'Check pause behavior when tab hidden', completed: false },
+      ],
       createdAt: daysAgo(3),
-      updatedAt: daysAgo(0),
+      updatedAt: daysAgo(0, 3),
+      createdBy: john._id,
+    },
+    {
+      title: 'Deduplicate concurrent GitHub metadata fetches',
+      description: 'Share cached repo responses across project and GitHub pages.',
+      projectId: queryProj._id,
+      workspaceId: toolingWs._id,
+      assigneeId: marcus._id,
+      status: 'in-progress',
+      priority: 'medium',
+      dueDate: daysFromNow(4),
+      labels: ['perf', 'api'],
+      subtasks: [
+        { title: 'Unify query keys for repo details', completed: true },
+        { title: 'Add staleTime of 5 minutes', completed: false },
+      ],
+      createdAt: daysAgo(2),
+      updatedAt: daysAgo(0, 1),
       createdBy: sarah._id,
     },
     {
@@ -509,34 +940,271 @@ async function seed() {
       workspaceId: toolingWs._id,
       assigneeId: priya._id,
       status: 'todo',
-      priority: 'medium',
-      dueDate: daysFromNow(5),
+      priority: 'low',
+      dueDate: daysFromNow(8),
+      labels: ['perf', 'feature'],
+      subtasks: [
+        { title: 'Add cache TTL header display', completed: false },
+      ],
       createdAt: daysAgo(1),
       updatedAt: daysAgo(1),
+      createdBy: priya._id,
+    },
+
+    // Automated Test Suite (Cloud & Reliability - 6 tasks: 4 done, 1 in-progress, 1 todo => 67%)
+    {
+      title: 'Add RBAC regression tests for workspace roles',
+      description: 'Verify viewers cannot mutate tasks and members cannot delete projects.',
+      projectId: vitestProj._id,
+      workspaceId: cloudWs._id,
+      assigneeId: marcus._id,
+      status: 'done',
+      priority: 'high',
+      labels: ['testing', 'security'],
+      subtasks: [
+        { title: 'Test developer project delete -> 403', completed: true },
+        { title: 'Test viewer create task -> 403', completed: true },
+      ],
+      createdAt: daysAgo(17),
+      updatedAt: daysAgo(8),
+      createdBy: marcus._id,
+    },
+    {
+      title: 'Verify HttpOnly cookie & logout clearing',
+      description: 'Assert Set-Cookie header flags on register, demo, and logout.',
+      projectId: vitestProj._id,
+      workspaceId: cloudWs._id,
+      assigneeId: alex._id,
+      status: 'done',
+      priority: 'high',
+      labels: ['testing', 'security'],
+      subtasks: [
+        { title: 'Check HttpOnly flag on register', completed: true },
+        { title: 'Check cookie cleared on logout', completed: true },
+      ],
+      createdAt: daysAgo(12),
+      updatedAt: daysAgo(6),
+      createdBy: marcus._id,
+    },
+    {
+      title: 'Add cross-user notification isolation test',
+      description: 'Guarantee users cannot read or delete another user notifications.',
+      projectId: vitestProj._id,
+      workspaceId: cloudWs._id,
+      assigneeId: marcus._id,
+      status: 'done',
+      priority: 'high',
+      labels: ['testing', 'security'],
+      subtasks: [
+        { title: 'Assert 404 on cross-user PATCH read', completed: true },
+        { title: 'Assert 404 on cross-user DELETE', completed: true },
+      ],
+      createdAt: daysAgo(5),
+      updatedAt: daysAgo(1),
+      createdBy: marcus._id,
+    },
+    {
+      title: 'Test analytics aggregation with empty workspace',
+      description: 'Ensure division by zero is avoided when task count is 0.',
+      projectId: vitestProj._id,
+      workspaceId: cloudWs._id,
+      assigneeId: priya._id,
+      status: 'done',
+      priority: 'medium',
+      labels: ['testing', 'bug'],
+      subtasks: [
+        { title: 'Verify 0% completion rate fallback', completed: true },
+      ],
+      createdAt: daysAgo(4),
+      updatedAt: daysAgo(1),
+      createdBy: priya._id,
+    },
+    {
+      title: 'Add React Testing Library smoke tests',
+      description: 'Cover LoginPage validation, MyTasksPage toggle, and NotificationBell.',
+      projectId: vitestProj._id,
+      workspaceId: cloudWs._id,
+      assigneeId: marcus._id,
+      status: 'in-progress',
+      priority: 'medium',
+      dueDate: daysFromNow(3),
+      labels: ['testing', 'ui'],
+      subtasks: [
+        { title: 'Set up jsdom environment', completed: true },
+        { title: 'Write LoginPage form spec', completed: false },
+        { title: 'Write NotificationBell dropdown spec', completed: false },
+      ],
+      createdAt: daysAgo(2),
+      updatedAt: daysAgo(0, 6),
+      createdBy: john._id,
+    },
+    {
+      title: 'Add automated Lighthouse CI checks',
+      description: 'Track accessibility, performance, and best-practices scores.',
+      projectId: vitestProj._id,
+      workspaceId: cloudWs._id,
+      assigneeId: elena._id,
+      status: 'todo',
+      priority: 'low',
+      dueDate: daysFromNow(10),
+      labels: ['perf', 'testing'],
+      subtasks: [
+        { title: 'Set budget thresholds >= 90', completed: false },
+      ],
+      createdAt: daysAgo(1),
+      updatedAt: daysAgo(1),
+      createdBy: elena._id,
+    },
+
+    // Component Docs Portal (Cloud & Reliability - 4 tasks: 4 done => 100%)
+    {
+      title: 'Publish avatar and badge component stories',
+      description: 'Document Blobatar seeds, sizes, and hover animations.',
+      projectId: storybookProj._id,
+      workspaceId: cloudWs._id,
+      assigneeId: elena._id,
+      status: 'done',
+      priority: 'low',
+      labels: ['docs', 'ui'],
+      subtasks: [
+        { title: 'Add size matrix story', completed: true },
+        { title: 'Add fallback initials test', completed: true },
+      ],
+      createdAt: daysAgo(25),
+      updatedAt: daysAgo(16),
+      createdBy: elena._id,
+    },
+    {
+      title: 'Document Kanban drag-and-drop keyboard shortcuts',
+      description: 'Add accessibility guide for screen readers and arrow keys.',
+      projectId: storybookProj._id,
+      workspaceId: cloudWs._id,
+      assigneeId: elena._id,
+      status: 'done',
+      priority: 'medium',
+      labels: ['docs', 'ui'],
+      subtasks: [
+        { title: 'List focus indicators', completed: true },
+      ],
+      createdAt: daysAgo(19),
+      updatedAt: daysAgo(12),
+      createdBy: elena._id,
+    },
+    {
+      title: 'Add dark-mode chart color contrast reference',
+      description: 'Validate Recharts series colors against #121216 panel.',
+      projectId: storybookProj._id,
+      workspaceId: cloudWs._id,
+      assigneeId: john._id,
+      status: 'done',
+      priority: 'medium',
+      labels: ['docs', 'ui'],
+      subtasks: [
+        { title: 'Check colorblind separability', completed: true },
+      ],
+      createdAt: daysAgo(13),
+      updatedAt: daysAgo(7),
+      createdBy: john._id,
+    },
+    {
+      title: 'Deploy static Storybook site preview',
+      description: 'Auto-build documentation portal on main branch updates.',
+      projectId: storybookProj._id,
+      workspaceId: cloudWs._id,
+      assigneeId: priya._id,
+      status: 'done',
+      priority: 'low',
+      labels: ['docs', 'infra'],
+      subtasks: [
+        { title: 'Configure immutable asset caching', completed: true },
+      ],
+      createdAt: daysAgo(8),
+      updatedAt: daysAgo(4),
       createdBy: priya._id,
     },
   ];
 
   const createdTasks = await Task.create(tasksPayload);
 
+  // Lookup helpers by title fragment for accurate comment/notification links
+  const findTask = (substr) => createdTasks.find((t) => t.title.includes(substr));
+  const suspenseTask = findTask('streaming suspense');
+  const indexTask = findTask('compound indexes');
+  const prefetchTask = findTask('route prefetching');
+  const validatorTask = findTask('label and subtask schema');
+  const backfillTask = findTask('Backfill legacy');
+  const webhookTask = findTask('webhook signature');
+  const optimisticTask = findTask('optimistic updates');
+  const bellTask = findTask('notification bell');
+  const rtlTask = findTask('React Testing Library');
+  const responsiveTask = findTask('responsive breakpoints');
+
   await Comment.create([
     {
-      taskId: createdTasks[5]._id,
+      taskId: suspenseTask._id,
       userId: sarah._id,
       content: 'Reproduced the fallback flash on slow 3G throttling. Testing a deferred boundary now.',
       createdAt: daysAgo(1),
     },
     {
-      taskId: createdTasks[5]._id,
+      taskId: suspenseTask._id,
       userId: john._id,
       content: 'Great catch — let us verify in agent-browser once deployed.',
-      createdAt: daysAgo(0),
+      createdAt: daysAgo(0, 2),
     },
     {
-      taskId: createdTasks[12]._id,
+      taskId: indexTask._id,
       userId: alex._id,
-      content: 'Added compound index on { workspaceId: 1, fullName: 1 } and verified explain() plan.',
-      createdAt: daysAgo(0),
+      content: 'Added compound index on { recipientId: 1, read: 1, createdAt: -1 } and verified explain() plan.',
+      createdAt: daysAgo(0, 5),
+    },
+    {
+      taskId: prefetchTask._id,
+      userId: elena._id,
+      content: 'Measured ~38% reduction in prefetch payload bytes across the board columns.',
+      createdAt: daysAgo(0, 8),
+    },
+    {
+      taskId: validatorTask._id,
+      userId: marcus._id,
+      content: 'Verified 9-label payload returns 400 and duplicate labels normalize cleanly.',
+      createdAt: daysAgo(0, 10),
+    },
+    {
+      taskId: backfillTask._id,
+      userId: priya._id,
+      content: 'Dry run completed cleanly on staging snapshot; 0 unexpected role strings remaining.',
+      createdAt: daysAgo(1),
+    },
+    {
+      taskId: webhookTask._id,
+      userId: john._id,
+      content: 'Make sure we reject missing signatures before parsing JSON.',
+      createdAt: daysAgo(1),
+    },
+    {
+      taskId: optimisticTask._id,
+      userId: sarah._id,
+      content: 'Drag-and-drop now snaps immediately and rolls back cleanly if PATCH /status fails.',
+      createdAt: daysAgo(0, 4),
+    },
+    {
+      taskId: bellTask._id,
+      userId: priya._id,
+      content: 'Unread badge updates optimistically when marking all read.',
+      createdAt: daysAgo(0, 3),
+    },
+    {
+      taskId: rtlTask._id,
+      userId: marcus._id,
+      content: 'jsdom environment is wired; drafting NotificationBell accessibility assertions next.',
+      createdAt: daysAgo(0, 6),
+    },
+    {
+      taskId: responsiveTask._id,
+      userId: elena._id,
+      content: 'Verified 375px, 768px, and 1440px breakpoints — hairline borders align properly.',
+      createdAt: daysAgo(1),
     },
   ]);
 
@@ -547,15 +1215,38 @@ async function seed() {
       userId: john._id,
       type: 'github_import',
       message: `Imported repository: ${nextMeta.fullName}`,
-      createdAt: daysAgo(5),
+      createdAt: daysAgo(14),
     },
     {
       workspaceId: platformWs._id,
       projectId: tailwindProj._id,
-      userId: sarah._id,
+      userId: elena._id,
       type: 'github_import',
       message: `Imported repository: ${tailwindMeta.fullName}`,
-      createdAt: daysAgo(4),
+      createdAt: daysAgo(12),
+    },
+    {
+      workspaceId: platformWs._id,
+      projectId: fastifyProj._id,
+      userId: alex._id,
+      type: 'github_import',
+      message: `Imported repository: ${fastifyMeta.fullName}`,
+      createdAt: daysAgo(10),
+    },
+    {
+      workspaceId: platformWs._id,
+      userId: john._id,
+      type: 'workspace_joined',
+      message: 'Sarah Chen, Alex Rivera, Priya Nair, Marcus Webb, and Elena Park joined Northstar Platform',
+      createdAt: daysAgo(9),
+    },
+    {
+      workspaceId: platformWs._id,
+      projectId: prismaProj._id,
+      userId: alex._id,
+      type: 'task_completed',
+      message: 'Task "Add cascade cleanup for deleted tasks" completed',
+      createdAt: daysAgo(3),
     },
     {
       workspaceId: platformWs._id,
@@ -571,14 +1262,15 @@ async function seed() {
       userId: john._id,
       type: 'comment_added',
       message: 'New comment on "Fix streaming suspense boundary fallback"',
-      createdAt: daysAgo(0),
+      createdAt: daysAgo(0, 2),
     },
     {
       workspaceId: platformWs._id,
-      userId: john._id,
-      type: 'workspace_joined',
-      message: 'Sarah Chen, Alex Rivera, and Priya Nair joined Northstar Platform',
-      createdAt: daysAgo(6),
+      projectId: prismaProj._id,
+      userId: alex._id,
+      type: 'comment_added',
+      message: 'New comment on "Add compound indexes for workspace queries"',
+      createdAt: daysAgo(0, 5),
     },
     {
       workspaceId: toolingWs._id,
@@ -586,24 +1278,191 @@ async function seed() {
       userId: priya._id,
       type: 'github_import',
       message: `Imported repository: ${viteMeta.fullName}`,
-      createdAt: daysAgo(4),
+      createdAt: daysAgo(11),
     },
     {
       workspaceId: toolingWs._id,
       projectId: queryProj._id,
-      userId: john._id,
+      userId: sarah._id,
+      type: 'github_sync',
+      message: `Synchronized repository metadata for ${queryMeta.fullName}`,
+      createdAt: daysAgo(1),
+    },
+    {
+      workspaceId: toolingWs._id,
+      projectId: viteProj._id,
+      userId: sarah._id,
       type: 'task_completed',
-      message: 'Task "Invalidate workspace queries on member role change" completed',
+      message: 'Task "Split route chunks with React.lazy + Suspense" completed',
+      createdAt: daysAgo(0, 5),
+    },
+    {
+      workspaceId: toolingWs._id,
+      projectId: queryProj._id,
+      userId: sarah._id,
+      type: 'task_completed',
+      message: 'Task "Add optimistic updates for Kanban drag-and-drop" completed',
+      createdAt: daysAgo(0, 4),
+    },
+    {
+      workspaceId: cloudWs._id,
+      projectId: vitestProj._id,
+      userId: marcus._id,
+      type: 'github_import',
+      message: `Imported repository: ${vitestMeta.fullName}`,
+      createdAt: daysAgo(8),
+    },
+    {
+      workspaceId: cloudWs._id,
+      projectId: storybookProj._id,
+      userId: elena._id,
+      type: 'project_created',
+      message: 'Completed all milestones for Component Docs Portal',
+      createdAt: daysAgo(4),
+    },
+    {
+      workspaceId: cloudWs._id,
+      projectId: vitestProj._id,
+      userId: marcus._id,
+      type: 'task_completed',
+      message: 'Task "Add cross-user notification isolation test" completed',
       createdAt: daysAgo(1),
     },
   ]);
 
-  console.log('Database wiped and seeded with software company demo data!');
-  console.log('Accounts (password: password123):');
-  console.log('  - john@devboard.dev  (Owner in both workspaces)');
-  console.log('  - sarah@devboard.dev (Admin in Northstar Platform, Developer in Developer Tooling)');
-  console.log('  - alex@devboard.dev  (Maintainer in Northstar Platform, Viewer in Developer Tooling)');
-  console.log('  - priya@devboard.dev (Developer in Northstar Platform, Admin in Developer Tooling)');
+  await Notification.create([
+    // John's notifications (4 unread, 2 read)
+    {
+      recipientId: john._id,
+      actorId: sarah._id,
+      workspaceId: platformWs._id,
+      projectId: nextProj._id,
+      taskId: suspenseTask._id,
+      type: 'comment_added',
+      message: 'Sarah Chen commented on "Fix streaming suspense boundary fallback"',
+      link: `/projects/${nextProj._id}`,
+      read: false,
+      createdAt: daysAgo(0, 1),
+    },
+    {
+      recipientId: john._id,
+      actorId: priya._id,
+      workspaceId: toolingWs._id,
+      projectId: queryProj._id,
+      taskId: bellTask._id,
+      type: 'comment_added',
+      message: 'Priya Nair commented on "Add background polling for notification bell"',
+      link: `/projects/${queryProj._id}`,
+      read: false,
+      createdAt: daysAgo(0, 3),
+    },
+    {
+      recipientId: john._id,
+      actorId: sarah._id,
+      workspaceId: toolingWs._id,
+      projectId: viteProj._id,
+      type: 'task_completed',
+      message: 'Sarah Chen completed "Split route chunks with React.lazy + Suspense"',
+      link: `/projects/${viteProj._id}`,
+      read: false,
+      createdAt: daysAgo(0, 5),
+    },
+    {
+      recipientId: john._id,
+      actorId: marcus._id,
+      workspaceId: cloudWs._id,
+      projectId: vitestProj._id,
+      taskId: rtlTask._id,
+      type: 'task_assigned',
+      message: 'Marcus Webb asked for review on "Add React Testing Library smoke tests"',
+      link: `/projects/${vitestProj._id}`,
+      read: false,
+      createdAt: daysAgo(0, 6),
+    },
+    {
+      recipientId: john._id,
+      actorId: alex._id,
+      workspaceId: platformWs._id,
+      projectId: prismaProj._id,
+      taskId: indexTask._id,
+      type: 'comment_added',
+      message: 'Alex Rivera commented on "Add compound indexes for workspace queries"',
+      link: `/projects/${prismaProj._id}`,
+      read: true,
+      createdAt: daysAgo(1),
+    },
+    {
+      recipientId: john._id,
+      actorId: elena._id,
+      workspaceId: cloudWs._id,
+      projectId: storybookProj._id,
+      type: 'task_completed',
+      message: 'Elena Park completed "Document Kanban drag-and-drop keyboard shortcuts"',
+      link: `/projects/${storybookProj._id}`,
+      read: true,
+      createdAt: daysAgo(3),
+    },
+    // Teammates' notifications
+    {
+      recipientId: sarah._id,
+      actorId: john._id,
+      workspaceId: platformWs._id,
+      projectId: nextProj._id,
+      taskId: prefetchTask._id,
+      type: 'task_assigned',
+      message: 'John Doe assigned you to "Optimize route prefetching on Kanban links"',
+      link: `/projects/${nextProj._id}`,
+      read: false,
+      createdAt: daysAgo(0, 7),
+    },
+    {
+      recipientId: alex._id,
+      actorId: john._id,
+      workspaceId: toolingWs._id,
+      type: 'role_updated',
+      message: 'John Doe updated your role in Developer Tooling to viewer',
+      link: '/workspaces',
+      read: false,
+      createdAt: daysAgo(2),
+    },
+    {
+      recipientId: priya._id,
+      actorId: john._id,
+      workspaceId: cloudWs._id,
+      type: 'workspace_added',
+      message: 'John Doe added you to Cloud & Reliability as maintainer',
+      link: '/workspaces',
+      read: true,
+      createdAt: daysAgo(6),
+    },
+    {
+      recipientId: marcus._id,
+      actorId: john._id,
+      workspaceId: cloudWs._id,
+      projectId: vitestProj._id,
+      taskId: rtlTask._id,
+      type: 'task_assigned',
+      message: 'John Doe assigned you to "Add React Testing Library smoke tests"',
+      link: `/projects/${vitestProj._id}`,
+      read: false,
+      createdAt: daysAgo(1),
+    },
+  ]);
+
+  console.log('Database wiped and seeded with expanded software company demo data!');
+  console.log('Summary:');
+  console.log('  - 6 users (password: password123)');
+  console.log('  - 3 workspaces (Northstar Platform, Developer Tooling, Cloud & Reliability)');
+  console.log('  - 8 public GitHub repo projects');
+  console.log(`  - ${createdTasks.length} tasks with labels, subtasks, overdue & upcoming deadlines`);
+  console.log('  - 11 comments, 15 activities, 10 notifications');
+  console.log('Accounts:');
+  console.log('  - john@devboard.dev   (Owner in all workspaces)');
+  console.log('  - sarah@devboard.dev  (Admin in Northstar Platform, Developer in Developer Tooling)');
+  console.log('  - alex@devboard.dev   (Maintainer in Northstar Platform, Viewer in Developer Tooling, Developer in Cloud & Reliability)');
+  console.log('  - priya@devboard.dev  (Developer in Northstar Platform, Admin in Developer Tooling, Maintainer in Cloud & Reliability)');
+  console.log('  - marcus@devboard.dev (Developer in Northstar Platform, Maintainer in Developer Tooling, Admin in Cloud & Reliability)');
+  console.log('  - elena@devboard.dev  (Developer in Northstar Platform & Cloud & Reliability)');
   await mongoose.disconnect();
 }
 
