@@ -146,6 +146,15 @@ describe('DevBoard API Integration & Security Tests', () => {
     expect(res.body.data.chartData.length).toBe(10);
   });
 
+  it('POST /api/auth/demo creates/logs in demo user and sets HttpOnly cookie', async () => {
+    const res = await request(app).post('/api/auth/demo');
+    expect(res.status).toBe(200);
+    expect(res.body.token).toBeTruthy();
+    expect(res.body.user.email).toBe('john@devboard.dev');
+    const cookies = res.headers['set-cookie'] || [];
+    expect(cookies.some((c) => c.includes('devboard_token=') && c.includes('HttpOnly'))).toBe(true);
+  });
+
   it('POST /api/auth/logout clears session cookie', async () => {
     const res = await request(app).post('/api/auth/logout');
     expect(res.status).toBe(200);

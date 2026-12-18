@@ -1,5 +1,7 @@
 import { User } from '../models/User.js';
 import { Workspace } from '../models/Workspace.js';
+import { Project } from '../models/Project.js';
+import { Task } from '../models/Task.js';
 import { Activity } from '../models/Activity.js';
 import { signToken } from '../middleware/auth.js';
 import { registerSchema, loginSchema, updateProfileSchema } from '../validators/schemas.js';
@@ -70,6 +72,111 @@ export async function login(req, res, next) {
     const user = await User.findOne({ email: data.email }).select('+passwordHash');
     if (!user || !(await user.comparePassword(data.password))) {
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
+    }
+
+    const token = signToken(user._id);
+    setAuthCookie(res, token);
+    res.json({
+      success: true,
+      token,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        avatar: user.avatar,
+        roleTitle: user.roleTitle,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function demoLogin(req, res, next) {
+  try {
+    if (process.env.ENABLE_DEMO_LOGIN === 'false') {
+      return res.status(403).json({ success: false, message: 'Demo login is disabled' });
+    }
+
+    let user = await User.findOne({ email: 'john@devboard.dev' });
+    if (!user) {
+      const passwordHash = await User.hashPassword('password123');
+      user = await User.create({
+        name: 'John Doe',
+        email: 'john@devboard.dev',
+        passwordHash,
+        roleTitle: 'Staff Engineer',
+      });
+
+      const workspace = await Workspace.create({
+        name: 'DevBoard Core',
+        description: 'Core engineering product & API workspace',
+        owner: user._id,
+        members: [{ user: user._id, role: 'owner' }],
+      });
+
+      const [reactProj, nodeProj] = await Project.create([
+        {
+          name: 'React',
+          description: 'The library for web and native user interfaces.',
+          workspaceId: workspace._id,
+          status: 'active',
+          repoFullName: 'facebook/react',
+          color: '#3B82F6',
+          createdBy: user._id,
+        },
+        {
+          name: 'Node.js',
+          description: 'Node.js JavaScript runtime and core modules.',
+          workspaceId: workspace._id,
+          status: 'active',
+          repoFullName: 'nodejs/node',
+          color: '#10B981',
+          createdBy: user._id,
+        },
+      ]);
+
+      await Task.create([
+        {
+          title: 'Fix mobile Kanban column overflow',
+          description: 'Ensure horizontal scroll and touch drag sensors work smoothly.',
+          projectId: reactProj._id,
+          workspaceId: workspace._id,
+          assigneeId: user._id,
+          status: 'in-progress',
+          priority: 'high',
+          dueDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          createdBy: user._id,
+        },
+        {
+          title: 'Refactor JWT verification middleware',
+          description: 'Centralize token parsing and add unit coverage.',
+          projectId: nodeProj._id,
+          workspaceId: workspace._id,
+          assigneeId: user._id,
+          status: 'todo',
+          priority: 'medium',
+          createdBy: user._id,
+        },
+        {
+          title: 'Implement API caching',
+          description: 'Cache GitHub repository metadata in MongoDB.',
+          projectId: reactProj._id,
+          workspaceId: workspace._id,
+          assigneeId: user._id,
+          status: 'done',
+          priority: 'medium',
+          createdBy: user._id,
+        },
+      ]);
+
+      await Activity.create({
+        workspaceId: workspace._id,
+        projectId: reactProj._id,
+        userId: user._id,
+        type: 'workspace_joined',
+        message: 'Initialized DevBoard Core demo workspace',
+      });
     }
 
     const token = signToken(user._id);
