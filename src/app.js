@@ -10,6 +10,7 @@ import taskRoutes from './routes/taskRoutes.js';
 import githubRoutes from './routes/githubRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
+import { getBetterAuthHandler } from './config/betterAuth.js';
 import { notFound, errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -29,6 +30,37 @@ app.use(
     credentials: true,
   })
 );
+
+// Mount Better Auth + @better-auth/infra (dash & sentinel) at /api/auth/* BEFORE express.json()
+// so Better Auth receives raw request streams (Express 5 *splat syntax), while passing through
+// DevBoard's existing explicit /api/auth/* JSON endpoints untouched.
+const DEVBOARD_AUTH_PATHS = new Set([
+  '/api/auth/register',
+  '/api/auth/login',
+  '/api/auth/demo',
+  '/api/auth/logout',
+  '/api/auth/me',
+  '/api/auth/change-password',
+  '/api/auth/onboarding',
+  '/api/auth/infra-status',
+  '/api/auth/providers',
+]);
+
+app.all('/api/auth/*splat', (req, res, next) => {
+  const normalizedPath = req.path.replace(/\/+$/, '');
+  if (DEVBOARD_AUTH_PATHS.has(normalizedPath)) {
+    return next();
+  }
+  const handler = getBetterAuthHandler();
+  if (!handler) {
+    return res.status(503).json({
+      success: false,
+      message: 'Better Auth service is initializing',
+    });
+  }
+  return handler(req, res, next);
+});
+
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 if (process.env.NODE_ENV !== 'test') {
