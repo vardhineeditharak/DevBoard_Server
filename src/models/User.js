@@ -8,6 +8,7 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, required: true, select: false },
     avatar: { type: String, default: '' },
     roleTitle: { type: String, default: 'Full-Stack Developer', trim: true },
+    onboardingCompleted: { type: Boolean, default: true },
   },
   { timestamps: true }
 );

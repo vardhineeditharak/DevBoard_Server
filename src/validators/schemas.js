@@ -28,6 +28,17 @@ export const deleteAccountSchema = z.object({
   password: z.string().min(1).max(100),
 });
 
+export const onboardingSchema = z.object({
+  skip: z.boolean().optional(),
+  name: z.string().trim().min(2).max(80).optional(),
+  roleTitle: z.string().trim().min(2).max(80).optional(),
+  avatar: z.string().trim().max(120).optional(),
+  workspaceName: z.string().trim().min(2).max(80).optional(),
+  workspaceDescription: z.string().trim().max(300).optional(),
+  template: z.enum(['blank', 'web-app', 'api-service', 'design-system']).default('blank'),
+  repoUrl: z.string().trim().max(250).optional(),
+});
+
 export const workspaceSchema = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(300).optional(),

@@ -59,6 +59,7 @@ async function seed() {
       passwordHash,
       avatar: 'john-northstar-vp',
       roleTitle: 'VP of Engineering',
+      onboardingCompleted: true,
     },
     {
       name: 'Sarah Chen',
@@ -66,6 +67,7 @@ async function seed() {
       passwordHash,
       avatar: 'sarah-frontend-arch',
       roleTitle: 'Frontend Architect',
+      onboardingCompleted: true,
     },
     {
       name: 'Alex Rivera',
@@ -73,6 +75,7 @@ async function seed() {
       passwordHash,
       avatar: 'alex-backend-staff',
       roleTitle: 'Staff Backend Engineer',
+      onboardingCompleted: true,
     },
     {
       name: 'Priya Nair',
@@ -80,6 +83,7 @@ async function seed() {
       passwordHash,
       avatar: 'priya-devops-lead',
       roleTitle: 'DevOps & Release Lead',
+      onboardingCompleted: true,
     },
     {
       name: 'Marcus Webb',
@@ -87,6 +91,7 @@ async function seed() {
       passwordHash,
       avatar: 'marcus-qa-lead',
       roleTitle: 'QA & Automation Engineer',
+      onboardingCompleted: true,
     },
     {
       name: 'Elena Park',
@@ -94,6 +99,7 @@ async function seed() {
       passwordHash,
       avatar: 'elena-product-design',
       roleTitle: 'Staff Product Designer',
+      onboardingCompleted: true,
     },
   ]);
 
