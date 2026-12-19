@@ -147,6 +147,20 @@ npm test
 
 ---
 
+## Screenshots / Demo
+
+- **Live Demo**: https://dev-board-rho.vercel.app
+
+| Dashboard | Kanban Board |
+| :---: | :---: |
+| ![DevBoard Dashboard](https://raw.githubusercontent.com/vardhineeditharak/DevBoard_Client/master/public/screenshots/dashboard.png) | ![DevBoard Kanban Board](https://raw.githubusercontent.com/vardhineeditharak/DevBoard_Client/master/public/screenshots/kanban.png) |
+
+| GitHub Integration | Login |
+| :---: | :---: |
+| ![DevBoard GitHub Integration](https://raw.githubusercontent.com/vardhineeditharak/DevBoard_Client/master/public/screenshots/github.png) | ![DevBoard Login](https://raw.githubusercontent.com/vardhineeditharak/DevBoard_Client/master/public/screenshots/login.png) |
+
+---
+
 ## Deployment (Render)
 
 - **Build command**: `npm install`
