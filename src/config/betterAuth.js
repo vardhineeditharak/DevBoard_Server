@@ -71,6 +71,7 @@ export function getBetterAuth() {
   const client = mongoose.connection.getClient();
   const infraApiKey = process.env.BETTER_AUTH_API_KEY?.trim() || undefined;
   const baseURL = (process.env.BETTER_AUTH_URL || 'http://localhost:5000').trim().replace(/\/+$/, '');
+  const isHttps = baseURL.startsWith('https://') || (process.env.NODE_ENV === 'production' && !baseURL.startsWith('http://localhost'));
 
   cachedAuth = betterAuth({
     secret: resolveBetterAuthSecret(),
@@ -89,9 +90,18 @@ export function getBetterAuth() {
     },
     account: {
       modelName: 'ba_account',
+      storeStateStrategy: 'database',
     },
     verification: {
       modelName: 'ba_verification',
+    },
+    advanced: {
+      useSecureCookies: isHttps,
+      defaultCookieAttributes: {
+        httpOnly: true,
+        secure: isHttps,
+        sameSite: isHttps ? 'none' : 'lax',
+      },
     },
     emailAndPassword: {
       enabled: true,
