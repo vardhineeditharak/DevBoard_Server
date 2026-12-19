@@ -385,4 +385,84 @@ describe('DevBoard API Integration & Security Tests', () => {
     const cookies = res.headers['set-cookie'] || [];
     expect(cookies.some((c) => c.includes('devboard_token=;'))).toBe(true);
   });
+
+  it('mounts @better-auth/infra plugins and supports full onboarding flow', async () => {
+    const unauthStatus = await request(app).get('/api/auth/infra-status');
+    expect(unauthStatus.status).toBe(401);
+
+    // Better Auth + dash plugin endpoints respond at /api/auth/* without breaking DevBoard auth routes
+    const baSession = await request(app).get('/api/auth/get-session');
+    expect([200, 404]).toContain(baSession.status);
+    expect(baSession.status).not.toBe(503);
+
+    const dashConfig = await request(app).get('/api/auth/dash/config');
+    expect(dashConfig.status).not.toBe(404);
+    expect(dashConfig.status).not.toBe(503);
+
+    const dashValidate = await request(app).get('/api/auth/dash/validate');
+    expect(dashValidate.status).not.toBe(404);
+    expect(dashValidate.status).not.toBe(503);
+
+    // Newly registered user starts with onboardingCompleted: false
+    const reg = await request(app).post('/api/auth/register').send({
+      name: 'Onboard Tester',
+      email: 'onboard@devboard.dev',
+      password: 'Password123',
+    });
+    expect(reg.status).toBe(201);
+    expect(reg.body.user.onboardingCompleted).toBe(false);
+    const onboardToken = reg.body.token;
+
+    // Infra status reports mounted dash & sentinel plugins cleanly without leaking secrets
+    const providersRes = await request(app).get('/api/auth/providers');
+    expect(providersRes.status).toBe(200);
+    expect(typeof providersRes.body.data.google).toBe('boolean');
+    expect(typeof providersRes.body.data.github).toBe('boolean');
+
+    const statusRes = await request(app)
+      .get('/api/auth/infra-status')
+      .set('Authorization', `Bearer ${onboardToken}`);
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.data.mounted).toBe(true);
+    expect(statusRes.body.data.basePath).toBe('/api/auth');
+    expect(statusRes.body.data.plugins).toEqual(['dash', 'sentinel']);
+    expect(statusRes.body.data.providers).toEqual(providersRes.body.data);
+
+    // Complete onboarding with starter template
+    const finishRes = await request(app)
+      .post('/api/auth/onboarding')
+      .set('Authorization', `Bearer ${onboardToken}`)
+      .send({
+        name: 'Onboard Lead',
+        roleTitle: 'Staff Engineer',
+        workspaceName: 'Launchpad Core',
+        workspaceDescription: 'First production workspace',
+        template: 'api-service',
+      });
+    expect(finishRes.status).toBe(200);
+    expect(finishRes.body.user.onboardingCompleted).toBe(true);
+    expect(finishRes.body.workspace.name).toBe('Launchpad Core');
+    expect(finishRes.body.project.name).toBe('API Service');
+
+    // Verify starter tasks were seeded inside the new project
+    const projRes = await request(app)
+      .get(`/api/projects/${finishRes.body.project._id}`)
+      .set('Authorization', `Bearer ${onboardToken}`);
+    expect(projRes.status).toBe(200);
+    expect(projRes.body.data.tasks.length).toBe(3);
+
+    // Skip path also marks onboardingCompleted: true
+    const regSkip = await request(app).post('/api/auth/register').send({
+      name: 'Skip Tester',
+      email: 'skip@devboard.dev',
+      password: 'Password123',
+    });
+    expect(regSkip.body.user.onboardingCompleted).toBe(false);
+    const skipRes = await request(app)
+      .post('/api/auth/onboarding')
+      .set('Authorization', `Bearer ${regSkip.body.token}`)
+      .send({ skip: true });
+    expect(skipRes.status).toBe(200);
+    expect(skipRes.body.user.onboardingCompleted).toBe(true);
+  });
 });
